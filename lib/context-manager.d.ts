@@ -3,6 +3,7 @@ import { BasicCompactionEngine, type ModelCompactPolicyConfig } from '@deepseek-
 import { type Message } from '@deepseek-ai/dsh-llm';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import z from '@deepseek-ai/schemastery';
+import './message-source.js';
 export declare const name = "prime-context-manager";
 export declare const inject: string[];
 export interface Config {

@@ -8,6 +8,7 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolCallId, createUserMessage, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { installLlmReplay, type ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
+import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
@@ -81,7 +82,7 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     // Native tool presentation: the Prime plugin itself owns the `repl` surface.
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(LocalSpillStore, { root: join(root, 'spill') })
-    await ctx.plugin(SpillPolicy, { maxInlineBytes: 1024 })
+    await ctx.plugin(SpillPolicy, { maxInlineTokens: 1024 })
     await ctx.plugin(AgentLoop, { agents: [] })
     await ctx.plugin(primeRuntime, { stateDirectory })
     await ctx.plugin(primeAgent, { stateDirectory, requireOrchestrationTools: false })
@@ -123,8 +124,6 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     expect(results).toHaveLength(3)
     const scalar = results[1]?.type === 'tool/result'
       ? results[1].data.message.content
-        .filter(block => block.type === 'tool-result')
-        .flatMap(block => block.content)
         .filter(block => block.type === 'text').map(block => block.text).join('')
       : ''
     expect(scalar).toBe('424242')
@@ -136,12 +135,10 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     expect(JSON.stringify(results[2]?.data.message)).not.toContain(body)
     const spilled = results[2]?.type === 'tool/result'
       ? results[2].data.message.content
-        .filter(block => block.type === 'tool-result')
-        .flatMap(block => block.content)
         .filter(block => block.type === 'text').map(block => block.text).join('')
       : ''
     expect(spilled).toContain('Full formatted result stored at:')
-    expect(Buffer.byteLength(spilled, 'utf8')).toBeLessThanOrEqual(1024)
+    expect(estimateContent(results[2]!.data.message.content)).toBeLessThanOrEqual(1024)
     const locator = /Full formatted result stored at: (.+?)\. Use read with/.exec(spilled)?.[1]
     if (locator === undefined) throw new Error(`no spill locator in: ${spilled.slice(-300)}`)
     expect(await readFile(locator, 'utf8')).toBe(body)

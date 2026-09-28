@@ -814,36 +814,17 @@ describe('host composition', () => {
     expect(notices(resumed)).toEqual([])
   })
 
-  it('starts the host even when the packaged preset cannot be placed', async () => {
-    await makeRoot('dsh-prime-preset-degrade-')
-    // A harness home that is a FILE: every placement attempt under it fails.
-    const blocked = join(root as string, 'blocked-home')
-    await writeFile(blocked, 'not a directory')
-    const warnings: string[] = []
-
+  it('does not read or mutate user preset storage during host startup', async () => {
+    await makeRoot('dsh-prime-declarative-preset-')
     const ctx = new Context()
     contexts.push(ctx)
-    ctx.provide('dshHomePath', (...segments: string[]) => join(blocked, ...segments))
-    ctx.provide('logger', { warn: (message: string) => { warnings.push(message) } })
+    ctx.provide('dshHomePath', () => { throw new Error('runtime must not access profile storage') })
     await ctx.plugin(primeRuntime, { stateDirectory: stateDirectory() })
 
-    // The preset is missing from the picker; the realm service is not.
     expect(ctx.primeRealmRuntime).toBeDefined()
-    expect(warnings.some(message => message.includes('could not place the packaged Prime preset'))).toBe(true)
-
     const result = await ctx.primeRealmRuntime.run(realmId('session-preset'), { program: '"still running"', bindings: [] })
     expect(result.error).toBeUndefined()
     expect(result.value).toBe('still running')
-  })
-
-  it('skips preset placement when dshHomePath is not a function', async () => {
-    await makeRoot('dsh-prime-preset-shape-')
-    const ctx = new Context()
-    contexts.push(ctx)
-    ctx.provide('dshHomePath', { notCallable: true })
-    await ctx.plugin(primeRuntime, { stateDirectory: stateDirectory() })
-
-    expect(ctx.primeRealmRuntime).toBeDefined()
   })
 })
 

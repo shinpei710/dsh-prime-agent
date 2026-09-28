@@ -1,37 +1,25 @@
 /**
  * Host runtime row for Prime: the plugin body behind `dsh-prime-agent/runtime`.
  *
- * It is mounted by the bundle patch as a pure INSERT beside the official
- * `ptc-runtime` row, and its whole job is composition — monitor its owning
- * parent, place the packaged Prime preset, and mount the trusted
- * `primeRealmRuntime` service. The official `ctx.ptcRuntime` is left to
- * the host: this row neither disables it nor replaces it, so non-Prime
- * sessions keep the official one-shot semantics from the shipped runtime.
+ * The bundle patch mounts it beside the official `ptc-runtime` row. It watches
+ * its owning parent and mounts the trusted `primeRealmRuntime` service. The
+ * official `ctx.ptcRuntime` remains available to non-Prime sessions.
  * @module dsh-prime-agent/runtime
  */
 
-import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { PrimeRealmRuntime } from './realm/runtime.js'
 import { watchHostParent } from './realm/host-parent.js'
-import { installPrimePreset } from './realm/preset-install.js'
 import { DEFAULT_COMPLETION_RETENTION_LIMITS } from './realm/protocol.js'
 import type { RealmBudgets, RealmCompletionProjectionLimits, RealmCompletionRetentionLimits } from './realm/realm.js'
 
 export const name = 'prime-code-runtime'
 
-/**
- * The packaged Prime preset directory: `<package root>/agent-presets/prime`,
- * reachable identically from `src/` and the built `lib/`.
- */
-const PACKAGED_PRESET_DIR = fileURLToPath(new URL('../agent-presets/prime', import.meta.url))
 
 /** Direct host owner captured before plugin startup can cross an asynchronous reparenting window. */
 const HOST_PARENT_PID = process.ppid
 
-/** The harness user preset root under `$DSH_HOME` (`dsh-agent-presets`' `USER_PRESET_DIR`). */
-const USER_PRESET_DIR = '.agent-presets'
 
 /**
  * Official per-run defaults that Prime preserves when deployment config leaves
@@ -131,35 +119,6 @@ export const Config: z<Config> = z.object({
   maxCompletionProjectionBytes: z.natural().min(1).default(COMPLETION_PROJECTION_DEFAULTS.maxCompletionProjectionBytes),
 }) as unknown as z<Config>
 
-/**
- * Place the packaged preset, reporting rather than raising on failure.
- *
- * This runs on the startup path of the Prime host row, so a `$DSH_HOME` that
- * is a file, a read-only home, or a `dshHomePath` of an unexpected shape must
- * cost the deployment its preset entry in the picker — not its ability to run
- * the realm service at all.
- */
-async function placePresetOrWarn(ctx: Context): Promise<void> {
-  try {
-    const dshHomePath: unknown = ctx.get('dshHomePath')
-    // A composition without app-boot (tests, embedders) simply gets no
-    // placement; a value of the wrong shape is treated the same way rather than
-    // being called and throwing a TypeError.
-    if (typeof dshHomePath !== 'function') return
-    const targetDir = (dshHomePath as (...segments: string[]) => string)(USER_PRESET_DIR, 'prime')
-    await installPrimePreset({ sourceDir: PACKAGED_PRESET_DIR, targetDir })
-  } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : String(error)
-    const warning = `dsh-prime-agent: could not place the packaged Prime preset (${detail}); `
-      + 'the host is starting normally but Prime will not appear in the preset picker'
-    const logger: unknown = ctx.get('logger')
-    if (typeof logger === 'object' && logger !== null && typeof (logger as { warn?: unknown }).warn === 'function') {
-      ;(logger as { warn: (message: string) => void }).warn(warning)
-    } else {
-      console.warn(warning)
-    }
-  }
-}
 
 /** Per-run realm ceilings, matching the official budgets wherever they are shared. */
 function realmBudgets(config: Config): RealmBudgets {
@@ -192,11 +151,10 @@ function completionProjectionLimits(config: Config): RealmCompletionProjectionLi
 }
 
 /**
- * Monitor this host's owner, place the packaged preset, and mount the trusted
- * `primeRealmRuntime` service. The official `ptcRuntime` provider is
- * deliberately untouched: Realm ownership is claimed lazily per requested
- * Realm id, so unrelated host processes can share durable state without
- * sharing a live namespace.
+ * Monitor this host's owner and mount the trusted `primeRealmRuntime` service.
+ * The official `ptcRuntime` provider remains untouched. Realm ownership is
+ * claimed lazily per requested Realm id, so unrelated host processes can share
+ * durable state without sharing a live namespace.
  * @param ctx - the host context this row is mounted on.
  * @param config - validated plugin config.
  */
@@ -212,10 +170,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     'prime host parent liveness',
   )
 
-  // Place the packaged Prime preset into the user preset root, copy-if-absent
-  // only — an existing directory (edited or not) is never touched. The roster
-  // rescans its roots on every list, so the copy is visible immediately.
-  await placePresetOrWarn(ctx)
+  // The declarative preset is registered by `presets/prime.patch.yml`; runtime
+  // startup never writes profile or user configuration.
 
   new PrimeRealmRuntime(ctx, {
     stateDirectory,

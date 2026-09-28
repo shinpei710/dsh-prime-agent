@@ -1,26 +1,29 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Include from '@deepseek-ai/cordis-plugin-include'
+import Include, { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import AgentPresets from '@deepseek-ai/dsh-agent-presets'
+import AgentPreset from '@deepseek-ai/dsh-agent-preset'
+import AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
 import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
+import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { load } from 'js-yaml'
 import * as primeRuntime from '../src/runtime.js'
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..')
 const PRIME_AGENT_URL = pathToFileURL(resolve(PROJECT_ROOT, 'lib/index.js')).href
 const REFINE_SKILL_URL = pathToFileURL(resolve(PROJECT_ROOT, 'lib/refine-skill-provider.js')).href
-const PACKAGED_COMPOSITION = join(PROJECT_ROOT, 'agent-presets/prime/agent.cordis.yml')
+const PACKAGED_DECLARATION = join(PROJECT_ROOT, 'presets/prime.patch.yml')
 const testSignal = new AbortController().signal
 
 let ctx: Context | undefined
@@ -65,10 +68,9 @@ async function runRepl(agent: Agent, code: string): Promise<{ logs: string[], re
   }))
 }
 
-/** The full host capability set the packaged Prime policy requires before assembly. */
+/** Host capabilities outside this focused preset slice. Jobs come from its real row. */
 const POLICY_REQUIRED_TOOLS = [
   'subagent', 'list_agents', 'send_message', 'interrupt_agent',
-  'job_output', 'job_list', 'job_kill',
 ]
 
 function registerOrchestrationPlaceholders(context: Context): void {
@@ -92,22 +94,22 @@ describe('Prime packaged preset realm rows', () => {
     // ordinary upward lookup resolves the self-reference and explicit dev deps.
     root = await mkdtemp(join(PROJECT_ROOT, '.prime-preset-mount-'))
     const home = join(root, 'home')
-    const presetRoot = join(root, 'presets')
-    const presetDir = join(presetRoot, 'prime')
-    await mkdir(presetDir, { recursive: true })
-
-    // Keep the exact shipped `prime-agent` row — the packaged plugin name and
-    // its `!!js dshHomePath(...)` stateDirectory expression — while excluding
-    // the unrelated shell, filesystem, delegation, and UI tool rows. Their
-    // composition is covered statically; this E2E targets the preset mount seam.
-    const shipped = (await readFile(PACKAGED_COMPOSITION, 'utf8')).replace(/\r\n/g, '\n')
-    const start = shipped.indexOf('- id: prime-agent\n')
-    if (start < 0) throw new Error('packaged Prime realm row is missing')
-    const end = shipped.indexOf('# ── shell', start)
-    const realmRows = shipped.slice(start, end < 0 ? undefined : end)
-      .replace(/^  name: dsh-prime-agent$/m, `  name: ${PRIME_AGENT_URL}`)
-      .replace(/^  name: dsh-prime-agent\/refine-skill-provider$/m, `  name: ${REFINE_SKILL_URL}`)
-    await writeFile(join(presetDir, 'agent.cordis.yml'), realmRows)
+    const patch = load(await readFile(PACKAGED_DECLARATION, 'utf8'), { schema: entryListSchema }) as Array<{
+      insert?: Array<{ id?: string, config?: { plugins?: Array<Record<string, unknown>> } }>
+    }>
+    const declaration = patch.flatMap(row => row.insert ?? []).find(row => row.id === 'preset-prime')
+    if (declaration?.config?.plugins === undefined) throw new Error('packaged Prime declaration is missing')
+    // Mount every Prime-owned row from the native declaration. This includes
+    // policy rows, so a restriction aimed at an Agent-local tool fails here
+    // exactly as it does in a real TUI preset mount.
+    const realmRows = declaration.config.plugins
+      .filter(row => (typeof row.id === 'string' && row.id.startsWith('prime-')) || row.id === 'tool-jobs' || row.id === 'tool-skill')
+      .map(row => ({
+        ...row,
+        name: row.name === 'dsh-prime-agent'
+          ? PRIME_AGENT_URL
+          : row.name === 'dsh-prime-agent/refine-skill-provider' ? REFINE_SKILL_URL : row.name,
+      }))
 
     ctx = new Context()
     ctx.baseUrl = pathToFileURL(root).href + '/'
@@ -119,16 +121,28 @@ describe('Prime packaged preset realm rows', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
+    await ctx.plugin(LocalJobRegistry)
     await ctx.plugin(SkillRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(AgentLoop, { agents: [] })
     await ctx.plugin(primeRuntime, { stateDirectory: join(home, 'prime-agent') })
-    await ctx.plugin(AgentPresets, {
-      default: 'prime',
-      roots: [{ path: presetRoot, trust: 'system' }],
-      includeUserRoot: false,
+    await ctx.plugin(AgentPresetRegistry, { default: 'prime' })
+    await ctx.plugin(AgentPreset, {
+      id: 'prime',
+      name: 'Prime test',
+      plugins: realmRows,
     })
     registerOrchestrationPlaceholders(ctx)
+    ctx.tools.register(defineTool({
+      name: 'nested_probe',
+      description: 'Return a deterministic nested-call sentinel.',
+      parameters: {},
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: String(value) }],
+      },
+      execute: async () => 'nested-ok',
+    }))
 
     const handle = await ctx.agents.create({
       sessionId: SessionId('prime-preset-agent'),
@@ -138,19 +152,35 @@ describe('Prime packaged preset realm rows', () => {
     disposeAgent = () => handle.dispose()
 
     expect(ctx.agentPresets.composedPreset(handle.agent.ctx)).toBe('prime')
+    ctx.tools.register(defineTool({
+      name: 'workflow',
+      description: 'Host-global workflow capability excluded by the Prime policy.',
+      parameters: {},
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: String(value) }],
+      },
+      execute: async () => 'must-not-run',
+    }))
+    expect(ctx.tools.get('workflow')).toBeDefined()
     const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent, agent: handle.agent })
     expect(assembly.tools.map(tool => tool.name)).toEqual(['repl'])
     expect(ctx.tools.get('refine', handle.agent)).toBeUndefined()
     const refineSkill = await ctx.skills.get('refine', { scope: handle.agent })
     expect(refineSkill?.content).toContain('await refine.run()')
+    for (const name of ['job_output', 'job_list', 'job_kill']) {
+      expect(ctx.tools.get(name, handle.agent)).toBeDefined()
+    }
+    expect(ctx.tools.get('skill', handle.agent)).toBeDefined()
+    expect(ctx.tools.get('workflow', handle.agent)).toBeUndefined()
 
     const first = await runRepl(
       handle.agent,
-      'const presetSentinel = "mounted-prime"; presetSentinel',
+      'const presetSentinel = await tools.nested_probe({}); presetSentinel',
     )
-    expect(first.result).toBe('mounted-prime')
+    expect(first.result).toBe('nested-ok')
 
     const second = await runRepl(handle.agent, 'presetSentinel')
-    expect(second.result).toBe('mounted-prime')
+    expect(second.result).toBe('nested-ok')
   })
 })

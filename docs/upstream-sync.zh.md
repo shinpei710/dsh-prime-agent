@@ -85,7 +85,7 @@ git -C ../prime-agent diff "$baseline..origin/main" -- packages/coding-agent/CHA
 
 1. 心智模型变化时更新 `docs/prime-agent-learnings.md`。
 2. 公共行为变化时更新 `docs/architecture.md`、README 与工具 policy。
-3. 审阅随包 Prime preset（`agent-presets/prime/`）与上游 shipped `code` preset 的差异，移植仍然成立的模型面变化；Prime preset 是独立的 agent-plane 组合，不是 shipped preset 的整份快照。
+3. 审阅随包 Prime declaration（`presets/prime.patch.yml`）与上游 shipped preset 的差异，移植仍然成立的模型面变化；Prime 仍是独立的 agent-plane composition。
 4. 每个采用或适配的契约都增加回归测试。
 5. 运行 `npm run check:all`。
 6. 运行覆盖 repl、Subagent 与 Jobs 的真实 DSH 组合测试。
@@ -139,10 +139,10 @@ git -C ../prime-agent diff "$baseline..origin/main" -- packages/coding-agent/CHA
 
 本次不推进 Prime Agent 或 DSH 的已审阅 commit 基线。旧文所指 `apps/cli/config/agent-presets/code/agent.cordis.yml` 在当前只读 checkout 已不存在；实际安装的 `@deepseek-ai/dsh-agent-presets@0.1.2-rc.1` 提供 `presets/standard/agent.cordis.yml` 和 `presets/ptc/agent.cordis.yml`。已逐行审阅安装包 standard 与 Prime 的完整 diff：除上述上下文 row 变更，原有 persona、REPL、Terminal、Skill、Goal、Plan Mode、委派、工具排除、web fetch 与 spill 差异均维持。本次不借机吸收 standard 的其他新配置，也不修改同级 checkout。
 
-## DSH 0.1.6-alpha.2 依赖适配
+## DSH 0.1.7-rc.2 依赖基线
 
-本次仅推进 npm 依赖契约，不改变已审阅的源码 commit 基线。已逐行比较安装包 standard preset 与 Prime：保留现有 Prime 差异；persona 改用 prefix，workflow backend 改为 workflow-ptc；删除对上游已移除 str_replace_editor 和默认关闭 ralph 的 restrict 引用，继续限制 workflow。其余标准 preset 新增能力不在本次引入。
+npm 依赖与声明式 preset 接口固定到 `0.1.7-rc.2`。Prime 保留专属 REPL、Terminal、compaction、Subagent、Skill 和工具策略；`presets/prime.patch.yml` 由 `@deepseek-ai/dsh-agent-preset` 注册，不写入用户目录。Host registry 由部署提供，Prime 将其作为 optional peer，避免复制 settings 或 app-boot 单例。
 
-运行 seam 从 dsh-code-runtime 改为 dsh-ptc-runtime，官方独立执行 provider 改为 dsh-ptc-runtime-node；嵌套事件采用 tool/ptc-dispatch-start 与 tool/ptc-dispatch。系统提示现在位于 system/message，窗口缩减估算排除 summarizer 输入中额外前置、不会被替换的 system head。prompt dump 从 system messages 读取系统提示；评测直接读取嵌入的 assistant stream，并使用官方 session-format-catalog 解码当前持久格式。
+运行 seam 使用 `dsh-ptc-runtime` 与官方 `dsh-ptc-runtime-node` provider。Prime 自有消息使用独立 `MessageSourceMap.prime` provenance；tool result content 使用新版顶层 `ContentBlock[]` 契约。
 
-配套 monitor 固定到 244e8eb1f4828c2c6cc4eee664b6d895b8e6e315，其 DSH peer 与当前 Alpha 基线一致；无需根 overrides。
+配套 monitor 固定到 `50127e3a82d7baa858b9df1dbea12e547b7e797e`，使用 DSH 公共 Jobs 读取和事件接口，不替换 registry。

@@ -17,8 +17,8 @@ dsh plugin --profile headless add link:<本目录>
 dsh plugin --profile headless add link:<dsh-prime-agent 检出>
 # 3. profile 的 cordis.patch.yml 补 preset 系统:
 #    - insert:
-#        - id: agent-presets
-#          name: '@deepseek-ai/dsh-agent-presets'
+#        - id: agent-preset-registry
+#          name: '@deepseek-ai/dsh-agent-preset-registry'
 #          config: { default: prime }
 # 4. 需要读取系统代理时:$env:NODE_USE_ENV_PROXY = '1'
 dsh --profile headless "<评测任务>"

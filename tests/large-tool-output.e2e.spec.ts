@@ -31,13 +31,14 @@ import { SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
+import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import * as primeAgent from '../src/index.js'
 import * as primeRuntime from '../src/runtime.js'
 
 const signal = new AbortController().signal
 
-/** The model-facing cap every test in this file composes the policy with. */
-const MAX_INLINE_BYTES = 1024
+/** The model-facing token cap every test in this file composes the policy with. */
+const MAX_INLINE_TOKENS = 1024
 
 /** Deterministic single-byte row payload. */
 const ASCII_PAYLOAD = 'payload'.repeat(6)
@@ -170,8 +171,8 @@ function expectDispatchEvents(events: LoggedEvent[], names: string[]): void {
 interface BootOptions {
   /** Which spill backend to mount. */
   backend: 'local' | 'stub' | 'failing'
-  /** The policy cap; defaults to {@link MAX_INLINE_BYTES}. */
-  maxInlineBytes?: number
+  /** The policy cap; defaults to {@link MAX_INLINE_TOKENS}. */
+  maxInlineTokens?: number
   /** Prime's hard outer-output cap; omitted keeps the official default. */
   maxOutputBytes?: number
 }
@@ -202,7 +203,7 @@ async function bootPrime(options: BootOptions): Promise<Booted> {
     store.fail = options.backend === 'failing'
   }
 
-  await context.plugin(SpillPolicy, { maxInlineBytes: options.maxInlineBytes ?? MAX_INLINE_BYTES })
+  await context.plugin(SpillPolicy, { maxInlineTokens: options.maxInlineTokens ?? MAX_INLINE_TOKENS })
   await context.plugin(primeRuntime, {
     stateDirectory,
     ...options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {},
@@ -281,7 +282,7 @@ describe('scenario 1: nested full value, bounded model-facing content, retained 
 
     // The model-facing copy is bounded, carries the locator, and drops the body.
     const content = textOf(first.content)
-    expect(Buffer.byteLength(content, 'utf8')).toBeLessThanOrEqual(MAX_INLINE_BYTES)
+    expect(estimateContent(first.content)).toBeLessThanOrEqual(MAX_INLINE_TOKENS)
     expect(content).toContain('Full formatted result stored at:')
     expect(content).toContain('Omitted')
     expect(content).not.toContain('row-0150')
@@ -321,7 +322,7 @@ describe('scenario 2: oversized outer completion', () => {
 
     // Model-facing content: bounded preview plus locator.
     const content = textOf(execution.content)
-    expect(Buffer.byteLength(content, 'utf8')).toBeLessThanOrEqual(MAX_INLINE_BYTES)
+    expect(estimateContent(execution.content)).toBeLessThanOrEqual(MAX_INLINE_TOKENS)
     expect(content).not.toBe(renderRepl(value))
     expect(content).toContain('Full formatted result stored at:')
 
@@ -388,10 +389,11 @@ describe('scenario 3: the hard output cap references instead of failing', () => 
 describe('scenario 4: UTF-8 and cap boundaries', () => {
   it('carries 2/3/4-byte text through the realm intact and cuts the preview on code points', async () => {
     const { agent } = await bootPrime({ backend: 'local' })
-    const expectedRows = reportRows(60, true)
+    const rowCount = 120
+    const expectedRows = reportRows(rowCount, true)
 
     const execution = await runRepl(agent, `
-      const report = await tools.big_report({ rows: 60, marker: 'UNI', unicode: true })
+      const report = await tools.big_report({ rows: ${rowCount}, marker: 'UNI', unicode: true })
       const joined = report.rows.join('')
       ;({ rows: report.rows.length, units: joined.length, points: [...joined].length, text: joined })
     `)
@@ -399,7 +401,7 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
     const joined = expectedRows.join('')
     const value = runValue(execution)
     expect(value.result).toMatchObject({
-      rows: 60,
+      rows: rowCount,
       units: joined.length,
       points: [...joined].length,
     })
@@ -407,7 +409,7 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
 
     const fullText = renderRepl(value)
     const content = textOf(execution.content)
-    expect(Buffer.byteLength(content, 'utf8')).toBeLessThanOrEqual(MAX_INLINE_BYTES)
+    expect(estimateContent(execution.content)).toBeLessThanOrEqual(MAX_INLINE_TOKENS)
     expect(content).toContain('Full formatted result stored at:')
     // No replacement character was introduced by either cut.
     expect(content).not.toContain('�')
@@ -427,7 +429,7 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
   // Cap-boundary checks run through the OUTER repl content: the nested echo
   // returns a full canonical value to the program, and only the model-facing
   // render of the cell result is governed by the policy cap.
-  it('emits a replacement exactly equal to the cap, and keeps the text inline one byte below it', async () => {
+  it('emits a notice at the token cap, and keeps content inline when the notice cannot fit', async () => {
     const body = 'x'.repeat(500)
     const echoProgram = `
       const echoed = await tools.echo_text({ text: 'x'.repeat(500) })
@@ -440,21 +442,21 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
     const probeRun = await runRepl(probe.agent, echoProgram)
     expect(runValue(probeRun).result).toBe(body)
     const full = renderRepl(runValue(probeRun))
-    const cap = Buffer.byteLength(stubNotice(Buffer.byteLength(full, 'utf8')), 'utf8')
+    const cap = estimateContent([{ type: 'text', text: stubNotice(Buffer.byteLength(full, 'utf8')) }])
 
     await ctx?.fiber.dispose()
     ctx = undefined
     await rm(root as string, { recursive: true, force: true })
     root = undefined
 
-    // Reserving the notice leaves a zero-byte preview budget, so the whole body
-    // is omitted and the replacement IS the notice — exactly maxInlineBytes.
-    const exact = await bootPrime({ backend: 'stub', maxInlineBytes: cap })
+    // Reserving the notice leaves no preview token budget, so the replacement
+    // is exactly the notice and fits maxInlineTokens.
+    const exact = await bootPrime({ backend: 'stub', maxInlineTokens: cap })
     const atCap = await runRepl(exact.agent, echoProgram)
     expect(runValue(atCap).result).toBe(body)
     const replaced = textOf(atCap.content)
     expect(replaced).toBe(stubNotice(Buffer.byteLength(full, 'utf8')))
-    expect(Buffer.byteLength(replaced, 'utf8')).toBe(cap)
+    expect(estimateContent(atCap.content)).toBeLessThanOrEqual(cap)
     expect(exact.store?.saves.map(save => save.content)).toEqual([body, full])
 
     await ctx?.fiber.dispose()
@@ -462,9 +464,9 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
     await rm(root as string, { recursive: true, force: true })
     root = undefined
 
-    // One byte less and there is no within-cap replacement: the policy must keep
-    // the inline text rather than emit content over the advertised cap.
-    const tight = await bootPrime({ backend: 'stub', maxInlineBytes: cap - 1 })
+    // One token less cannot carry the notice. The policy keeps the successful
+    // result inline instead of publishing an unusable locator.
+    const tight = await bootPrime({ backend: 'stub', maxInlineTokens: cap - 1 })
     const warn = vi.spyOn(tight.context.logger, 'warn').mockImplementation(() => {})
     const inline = await runRepl(tight.agent, echoProgram)
     expect(runValue(inline).result).toBe(body)
@@ -472,11 +474,11 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
     // Nested and outer saves happen before the cap check, so both artifacts are
     // documented harmless orphans; what matters is that no locator reached the content.
     expect(tight.store?.saves).toHaveLength(2)
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('exceeds maxInlineBytes'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('exceeds maxInlineTokens'))
   })
 
-  it('creates no artifact for empty text or for text exactly at the cap', async () => {
-    const { store, events, agent } = await bootPrime({ backend: 'stub', maxInlineBytes: 100 })
+  it('creates no artifact below the token cap and spills at the first over-cap estimate', async () => {
+    const { store, events, agent } = await bootPrime({ backend: 'stub', maxInlineTokens: 100 })
 
     const empty = await runRepl(agent, `
       const echoed = await tools.echo_text({ text: '' });
@@ -486,21 +488,20 @@ describe('scenario 4: UTF-8 and cap boundaries', () => {
 
     // The outer render stays under the cap, so nothing is ever spilled for it.
     const atCap = await runRepl(agent, `
-      const echoed = await tools.echo_text({ text: 'y'.repeat(100) });
+      const echoed = await tools.echo_text({ text: 'y'.repeat(384) });
       echoed.text.length
     `)
-    expect(runValue(atCap).result).toBe(100)
+    expect(runValue(atCap).result).toBe(384)
     expectDispatchEvents(events, ['echo_text', 'echo_text'])
     expect(store?.saves).toEqual([])
 
-    // A result whose render exceeds the cap by one byte is the first size that
-    // spills: nested dispatch content and the outer notebook are governed
-    // independently, and the boundary is `>` for both.
+    // A result priced one token over the cap spills both its nested dispatch
+    // content and the outer notebook independently.
     const overCap = await runRepl(agent, `
-      const echoed = await tools.echo_text({ text: 'y'.repeat(101) })
+      const echoed = await tools.echo_text({ text: 'y'.repeat(385) })
       echoed
     `)
-    expect(runValue(overCap).result).toBe('y'.repeat(101))
+    expect(runValue(overCap).result).toBe('y'.repeat(385))
     expect(store?.saves).toHaveLength(2)
   })
 })

@@ -155,10 +155,10 @@ describe('Prime history window on the real DSH loop', () => {
     await send(agent, 'evidence '.repeat(12000))
     const reminderSource = contextManager.name + '/checkpoint-reminder'
     const reminder = agent.session.snapshotEvents().find(event => event.type === 'user/message'
-      && event.data.source.kind === 'plugin' && event.data.source.plugin === reminderSource)
+      && event.data.source.kind === 'prime' && event.data.source.name === reminderSource)
     expect(hostCompaction.summarizeCalls).toBe(1)
     expect(reminder?.seq).toBeGreaterThan(summaries(agent)[0]!.seq)
-    expect(requests.at(-1)?.messages.at(-1)?.source).toEqual({ kind: 'plugin', plugin: reminderSource })
+    expect(requests.at(-1)?.messages.at(-1)?.source).toEqual({ kind: 'prime', name: reminderSource })
     replay.assertConsumed()
   })
 
@@ -192,17 +192,17 @@ describe('Prime history window on the real DSH loop', () => {
     expect(saved.updatedAtSessionOffset).toBeLessThanOrEqual(agent.session.seq)
     const reminderSource = contextManager.name + '/checkpoint-reminder'
     const reminderCount = () => agent.session.snapshotEvents().filter(event => event.type === 'user/message'
-      && event.data.source.kind === 'plugin' && event.data.source.plugin === reminderSource).length
+      && event.data.source.kind === 'prime' && event.data.source.name === reminderSource).length
     expect(reminderCount()).toBe(1)
-    expect(requests.some(request => request.messages.at(-1)?.source?.kind === 'plugin'
-      && request.messages.at(-1)?.source?.plugin === reminderSource)).toBe(true)
+    expect(requests.some(request => request.messages.at(-1)?.source?.kind === 'prime'
+      && request.messages.at(-1)?.source?.name === reminderSource)).toBe(true)
     const reminder = agent.session.snapshotEvents().find(event => event.type === 'user/message'
-      && event.data.source.kind === 'plugin' && event.data.source.plugin === reminderSource)!
+      && event.data.source.kind === 'prime' && event.data.source.name === reminderSource)!
     const earlierUser = agent.session.snapshotEvents().find(event => event.type === 'user/message'
       && event.data.source.kind === 'user')!
     agent.session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Replace an earlier node while keeping the live reminder.' }],
-      source: { kind: 'plugin', plugin: 'context-manager-test' },
+      source: { kind: 'prime', name: 'context-manager-test' },
     }), {
       surfaceOp: { op: 'replace', startSeq: earlierUser.seq, endSeq: earlierUser.seq },
       sourceEventSeqs: [earlierUser.seq],
@@ -211,7 +211,7 @@ describe('Prime history window on the real DSH loop', () => {
     expect(reminderCount()).toBe(1)
     agent.session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Remove the prior reminder from this working surface.' }],
-      source: { kind: 'plugin', plugin: 'context-manager-test' },
+      source: { kind: 'prime', name: 'context-manager-test' },
     }), {
       surfaceOp: { op: 'replace', startSeq: reminder.seq, endSeq: reminder.seq },
       sourceEventSeqs: [reminder.seq],
@@ -235,7 +235,7 @@ describe('Prime history window on the real DSH loop', () => {
     expect(summaries(agent)).toHaveLength(1)
     expect(summaries(agent)[0]!.data.llmStreamCall).toBeUndefined()
     const results = agent.session.snapshotEvents().filter(event => event.type === 'tool/result')
-    expect(results.every(result => !result.data.message.content[0].isError)).toBe(true)
+    expect(results.every(result => !result.data.message.isError)).toBe(true)
     expect(JSON.stringify(results.at(-1)!.data)).toContain('777')
     expect(JSON.stringify(results.at(-1)!.data)).toContain('hasEvidence')
     expect(requests[2]!.messages.some(message => message.content.some(block => block.type === 'text' && block.text.length > 40000))).toBe(false)
@@ -357,7 +357,7 @@ describe('Prime history window on the real DSH loop', () => {
     await send(agent, 'Keep this source proof after a restart.')
     replay.assertConsumed()
     const results = agent.session.snapshotEvents().filter(event => event.type === 'tool/result')
-    expect(results.filter(result => result.data.message.content[0].isError)).toHaveLength(1)
-    expect(results.at(-1)!.data.message.content[0].isError).toBe(false)
+    expect(results.filter(result => result.data.message.isError)).toHaveLength(1)
+    expect(results.at(-1)!.data.message.isError).toBe(false)
   })
 })

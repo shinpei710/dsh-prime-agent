@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
+import './message-source.js';
 import type { HarnessLimits } from './continual/types.js';
 import { type LlmBindingLimits } from './llm/binding.js';
 import type { ReplPresentation } from './realm/protocol.js';
@@ -14,7 +15,7 @@ export interface Config {
     refinementMaxTokens?: number;
     refinementMaxConversationChars?: number;
     requireOrchestrationTools?: boolean;
-    visibleOutputBudgetBytes?: number;
+    visibleOutputBudgetTokens?: number;
     continual?: Partial<HarnessLimits>;
     llm?: Partial<LlmBindingLimits>;
 }

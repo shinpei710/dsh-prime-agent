@@ -8,8 +8,8 @@
 
 - `src/index.ts` 是 Agent-scope 入口；`src/runtime.ts` 是 Host-scope runtime 入口。Realm 实现位于 `src/realm/`，受限的 continual-learning 状态位于 `src/continual/`。
 - `lib/` 是由 TypeScript 构建生成且随包发布的受版本控制产物。修改 `src/` 后运行构建并提交对应 `lib/` 变化；不要手工编辑 `lib/`。
-- `cordis.patch.yml` 纯插入 Host runtime row，`agent-presets/prime/agent.cordis.yml` 提供 Prime Agent scope。两处 `stateDirectory` 表达式必须保持一致，否则 Prime 身份解析会全部失败。
-- `agent-presets/prime/agent.cordis.yml` 是 DSH shipped `code` preset 的独立完整快照，不存在 preset inheritance，并保留 `docs/upstream-sync.zh.md` 记录的 Prime 差异。修改 Prime preset 或同步上游基线时，必须审阅 shipped preset 的逐行差异并运行组合与打包边界测试。
+- `cordis.patch.yml` 只插入 Host runtime row，`presets/prime.patch.yml` 通过标准 `dsh-agent-preset` declaration 提供 Prime Agent scope。两处 `stateDirectory` 表达式必须保持一致，否则 Prime 身份解析会全部失败。
+- `presets/prime.patch.yml` 是 Prime 专属的完整 agent-plane composition，不依赖通用 preset 继承。修改 Prime preset 或同步上游基线时，必须审阅 shipped preset 的逐行差异并运行组合与打包边界测试。
 - 同级 `../deepseek-harness` checkout 只用于只读 diff、preset 审阅和事实核对，任何任务不得修改。新能力必须在本仓库通过 DSH 公开 seam 组合；不得旁路或复制 DSH 的安全策略、权限检查、Session 身份与生命周期所有权。
 - `scripts/eval/prime-headless-shim/` 仅用于当前 headless 评测缺口，不是通用 runtime；修改前先阅读其 `README.md`。
 
@@ -79,5 +79,5 @@ npm run test:model
 ## 验证与完成标准
 
 - 纯文档修改核对文档中的路径、命令和跨文件契约；局部测试清理运行对应 focused test；一般代码或配置修改运行 `npm run check`，并按受影响行为补充 focused integration test。只有发布、同时影响多个 integration 领域的广泛变更或用户明确要求时运行 `npm run check:all`。
-- preset、bundle patch 或打包边界变化时，重点覆盖 `tests/packaging-boundary.spec.ts`、`tests/preset-install.spec.ts`、`tests/loader-composition.spec.ts`、`tests/prime-preset-mount.e2e.spec.ts` 和真实 Prime 组合测试。
+- preset、bundle patch 或打包边界变化时，重点覆盖 `tests/packaging-boundary.spec.ts`、`tests/loader-composition.spec.ts`、`tests/prime-preset-mount.e2e.spec.ts` 和真实 Prime 组合测试。
 - 最终检查 `git diff`：`src/` 与 `lib/` 同步，文档与当前行为一致，没有意外修改用户文件或生成无关产物；报告任何未通过的验证，并区分本次变更导致的问题与既有失败。

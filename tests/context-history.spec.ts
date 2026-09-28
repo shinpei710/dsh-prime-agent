@@ -12,10 +12,10 @@ describe('recoverable conversation history', () => {
     const session = Session.create(SessionId('history'))
     const evidence = 'Condition: only update the blue file. 中文🙂'
     const original = prompt(session, evidence)
-    const replacement = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'directory' }], source: { kind: 'plugin', plugin: 'test' } }), {
+    const replacement = session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'directory' }], source: { kind: 'prime', name: 'test' } }), {
       surfaceOp: { op: 'replace', startSeq: original.seq, endSeq: original.seq }, sourceEventSeqs: [original.seq],
     })
-    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'next directory' }], source: { kind: 'plugin', plugin: 'test' } }), {
+    session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'next directory' }], source: { kind: 'prime', name: 'test' } }), {
       surfaceOp: { op: 'replace', startSeq: replacement.seq, endSeq: replacement.seq }, sourceEventSeqs: [replacement.seq],
     })
     const restored = Session.fromRestore(session.id, session.snapshotEvents(), session.header, session.inheritedEventCount)

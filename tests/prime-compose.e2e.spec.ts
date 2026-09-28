@@ -13,11 +13,11 @@ import { REPL_TOOL_NAME } from '../src/repl/bridge.js'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
+import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 
 const PATCH_PATH = resolve(import.meta.dirname, '../cordis.patch.yml')
 const PRIME_AGENT_URL = pathToFileURL(resolve(import.meta.dirname, '../lib/index.js')).href
 const PRIME_RUNTIME_URL = pathToFileURL(resolve(import.meta.dirname, '../lib/runtime.js')).href
-const PACKAGED_PRESET = resolve(import.meta.dirname, '../agent-presets/prime')
 const testSignal = new AbortController().signal
 
 let ctx: Context | undefined
@@ -148,7 +148,7 @@ describe('Prime host patch composition', () => {
     // resolve from package-lock.json; only this package's just-built entrypoints
     // use file URLs because it is the package under test, not an installed peer.
     await ctx.plugin(LocalSpillStore, { root: spillRoot })
-    await ctx.plugin(SpillPolicy, { maxInlineBytes: 1024 })
+    await ctx.plugin(SpillPolicy, { maxInlineTokens: 1024 })
 
     // Project each row before asserting. A loader `Entry` holds `ctx`, a cordis
     // Context proxy that throws on any property it does not provide; vitest's
@@ -204,11 +204,6 @@ describe('Prime host patch composition', () => {
     })
     expect(isolated.value).toBeNull()
 
-    const placed = join(home, '.agent-presets', 'prime')
-    for (const filename of ['agent.cordis.yml', 'preset.yml']) {
-      expect(await readFile(join(placed, filename), 'utf8'))
-        .toBe(await readFile(join(PACKAGED_PRESET, filename), 'utf8'))
-    }
 
     // The loader-composed profile routes a large outer result through the real
     // spill chain, with owner, backend and policy wired by config rather than by
@@ -228,7 +223,7 @@ describe('Prime host patch composition', () => {
     const bigContent = big.content
       .filter((block): block is Extract<typeof block, { type: 'text' }> => block.type === 'text')
       .map(block => block.text).join('')
-    expect(Buffer.byteLength(bigContent, 'utf8')).toBeLessThanOrEqual(1024)
+    expect(estimateContent(big.content)).toBeLessThanOrEqual(1024)
     expect(bigContent).toContain('Full formatted result stored at:')
     expect(bigContent).not.toContain(body)
 

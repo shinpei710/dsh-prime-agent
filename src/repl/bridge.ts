@@ -64,7 +64,7 @@ class ReplDispatchQueue {
 
 function forwardResult(exec: ToolRunContext, result: ToolExecutionResult): void {
   if (!result.isError && result.content.some(block => block.type === 'image')) {
-    exec.deferContext(createUserMessage({ content: result.content, source: { kind: 'plugin', plugin: 'repl' } }))
+    exec.deferContext(createUserMessage({ content: result.content, source: { kind: 'prime', name: 'repl' } }))
   }
   for (const context of result.additionalContexts ?? []) exec.deferContext(context)
   if (!result.isError && result.concludesTurn) exec.concludeTurn()

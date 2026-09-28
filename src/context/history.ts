@@ -6,7 +6,6 @@ import type {} from '@deepseek-ai/dsh-tools'
 function visibleContent(blocks: readonly ContentBlock[]): unknown[] {
   return blocks.flatMap((block): unknown[] => {
     if (block.type === 'reasoning') return []
-    if (block.type === 'tool-result') return [{ ...block, content: visibleContent(block.content) }]
     return [block]
   })
 }

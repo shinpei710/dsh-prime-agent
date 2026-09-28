@@ -6,6 +6,7 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-token-meter'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
+import './message-source.js'
 import { historyDirectory, readHistory, searchHistory } from './context/history.js'
 import { TaskNotes } from './context/notes.js'
 
@@ -42,8 +43,8 @@ function restoredReminderState(session: Session, generation: number): ReminderSt
     const event = session.eventAt(seq)
     if (event?.type !== 'user/message') continue
     const message = event as SessionEvent<'user/message'>
-    if (message.data.source.kind === 'plugin'
-      && message.data.source.plugin === checkpointReminderSource) return { generation, emitted: true }
+    if (message.data.source.kind === 'prime'
+      && message.data.source.name === checkpointReminderSource) return { generation, emitted: true }
   }
   return { generation, emitted: false }
 }
@@ -65,7 +66,7 @@ export class HistoryWindowEngine extends BasicCompactionEngine {
     // DSH prepends the retained system head; it is outside the replaced region.
     const region = input.messages[0]?.role === 'system' ? input.messages.slice(1) : input.messages
     const sourceTokens = region.reduce((sum, message) => sum + this.ctx.tokenMeter.estimateMessage(message), 0)
-    const directoryTokens = this.ctx.tokenMeter.estimateMessage(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'plugin', plugin: name } }))
+    const directoryTokens = this.ctx.tokenMeter.estimateMessage(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'prime', name } }))
     // Leave room for DSH's checkpoint envelope. Its own exact shrink check remains authoritative.
     if (sourceTokens <= directoryTokens + 512) throw new NoUsefulWindow('keep the current window: its removable history is too small for a useful directory')
     return { summary: [{ type: 'text' as const, text }], provider: 'dsh-prime-agent', model: 'history-directory' }
@@ -128,7 +129,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           if (headroom !== undefined && headroom <= checkpointReminderTokens) {
             const message = createUserMessage({
               content: [{ type: 'text', text: `A context checkpoint is approaching (about ${headroom} tokens before the current pressure threshold). If this task must continue, read its current task note and update the recovery checkpoint now. Do not begin another large step until it is current.` }],
-              source: { kind: 'plugin', plugin: checkpointReminderSource },
+              source: { kind: 'prime', name: checkpointReminderSource },
             })
             if (headroom > ctx.tokenMeter.estimateMessage(message)) {
               // The Agent loop appends admitted messages after pre-step. Put
@@ -210,7 +211,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         })
         if (result === null) agent.session.append('user/message', createUserMessage({
           content: [{ type: 'text', text: 'The requested context change had no safely removable history. Continue from the current window; your task notes are saved separately.' }],
-          source: { kind: 'plugin', plugin: name },
+          source: { kind: 'prime', name },
         }), { surfaceOp: 'append' })
       }
       pending.delete(agent.session)

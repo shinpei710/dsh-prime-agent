@@ -12,6 +12,12 @@ async function loadDialect(path: string): Promise<Row[]> {
   return load(await readFile(resolve(import.meta.dirname, path), 'utf8'), { schema: entryListSchema }) as Row[]
 }
 
+async function loadPrimePreset(): Promise<Row[]> {
+  const patch = await loadDialect('../presets/prime.patch.yml')
+  const declaration = patch.flatMap(row => row.insert ?? []).find(row => row.id === 'preset-prime')
+  return declaration?.config?.plugins as Row[]
+}
+
 /** The `!!js` source of one row's `stateDirectory`, or undefined. */
 function stateDirectoryExpr(row: Row | undefined): string | undefined {
   const value = row?.config?.stateDirectory
@@ -25,7 +31,7 @@ describe('Prime packaging boundary', () => {
     'cordis.patch.yml',
   )
 
-  it('ships the official runtime modules used by the preset as production dependencies', async () => {
+  it('ships Agent-local preset plugins as production dependencies', async () => {
     const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
       peerDependencies?: Record<string, string>
@@ -38,6 +44,9 @@ describe('Prime packaging boundary', () => {
       '@deepseek-ai/dsh-tool-terminal',
       '@deepseek-ai/dsh-compaction',
       '@deepseek-ai/dsh-compaction-basic',
+      '@deepseek-ai/dsh-tool-jobs',
+      '@deepseek-ai/dsh-tool-skill',
+      '@deepseek-ai/dsh-command-goal',
     ]
 
     for (const name of runtimePackages) {
@@ -48,7 +57,7 @@ describe('Prime packaging boundary', () => {
   })
 
   it('ships the software-engineer identity in the system preset', async () => {
-    const persona = (await loadDialect('../agent-presets/prime/agent.cordis.yml'))
+    const persona = (await loadPrimePreset())
       .find(row => row.id === 'persona')
 
     expect(persona?.name).toBe('@deepseek-ai/dsh-persona')
@@ -56,7 +65,7 @@ describe('Prime packaging boundary', () => {
   })
 
   it('replaces Prime summarization with a packaged history window and isolates any host pruner', async () => {
-    const preset = await loadDialect('../agent-presets/prime/agent.cordis.yml')
+    const preset = await loadPrimePreset()
     const group = preset.find(row => row.id === 'compaction')!
     const rows = group.config as unknown as Row[]
     expect(group.isolate).toEqual({ compaction: true, toolResultPruner: true })
@@ -72,7 +81,7 @@ describe('Prime packaging boundary', () => {
   })
 
   it('mounts one owner-isolated cross-platform persistent terminal stack', async () => {
-    const preset = await loadDialect('../agent-presets/prime/agent.cordis.yml')
+    const preset = await loadPrimePreset()
     const terminal = preset.find(row => row.id === 'persistent-terminal')
     const children = terminal?.config as unknown as Row[]
 
@@ -92,13 +101,13 @@ describe('Prime packaging boundary', () => {
     expect(isJsExpr(children.find(row => row.id === 'terminal-pwsh')?.disabled)).toBe(true)
   })
 
-  it('configures a 12KB Prime spill policy', async () => {
-    const preset = await loadDialect('../agent-presets/prime/agent.cordis.yml')
+  it('configures the 3000 estimated-token Prime spill policy', async () => {
+    const preset = await loadPrimePreset()
     const spill = preset.find(row => row.id === 'prime-spill-policy')
     expect(spill).toEqual({
       id: 'prime-spill-policy',
       name: '@deepseek-ai/dsh-spill-policy',
-      config: { maxInlineBytes: 12000 },
+      config: { maxInlineTokens: 3000 },
     })
   })
 
@@ -126,12 +135,12 @@ describe('Prime packaging boundary', () => {
     })
   })
 
-  it('pins the companion monitor bundle and composes its host registry before Prime', async () => {
+  it('pins the companion monitor bundle without replacing the host jobs registry', async () => {
     const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
       devDependencies?: Record<string, string>
     }
     expect(manifest.devDependencies?.['dsh-tool-monitor']).toBe(
-      'https://github.com/yoke233/dsh-tool-monitor/archive/244e8eb1f4828c2c6cc4eee664b6d895b8e6e315.tar.gz',
+      'https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz',
     )
 
     const base = load(await readFile(BASE_PATCH, 'utf8'), { schema: entryListSchema }) as Row[]
@@ -141,8 +150,8 @@ describe('Prime packaging boundary', () => {
     composed = applyEntryPatches(composed, monitor, () => undefined) as Row[]
     composed = applyEntryPatches(composed, prime, () => undefined) as Row[]
 
-    expect(composed.find(row => row.id === 'jobs')?.disabled).toBe(true)
-    expect(composed).toContainEqual({ id: 'monitor-jobs', name: 'dsh-tool-monitor/registry' })
+    expect(composed.find(row => row.id === 'jobs')?.disabled).not.toBe(true)
+    expect(composed.find(row => row.id === 'monitor-jobs')).toBeUndefined()
     expect(composed).toContainEqual({ id: 'tool-monitor', name: 'dsh-tool-monitor/tool' })
     expect(composed.find(row => row.id === 'prime-code-runtime')?.name).toBe('dsh-prime-agent/runtime')
   })
@@ -167,18 +176,8 @@ describe('Prime packaging boundary', () => {
     expect(primeRows.filter(row => String(row.name ?? '').includes('subagent'))).toEqual([])
   })
 
-  it('inherits one host jobs controller without a duplicate preset completion listener', async () => {
-    const patches = load(await readFile(BASE_PATCH, 'utf8'), { schema: entryListSchema }) as Row[]
-    const hostRows = patches.flatMap(patch => patch.insert ?? [])
-    expect(hostRows.filter(row => row.id === 'tool-jobs')).toEqual([expect.objectContaining({
-      name: '@deepseek-ai/dsh-tool-jobs',
-    })])
 
-    const preset = await loadDialect('../agent-presets/prime/agent.cordis.yml')
-    expect(preset.filter(row => row.id === 'tool-jobs')).toEqual([])
-  })
-
-  it('ships the prompt dump script and scoped restriction export', async () => {
+  it('ships an Agent-local inherited-tool policy and omits workflow rows', async () => {
     const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
       files?: string[]
       exports?: Record<string, unknown>
@@ -187,14 +186,13 @@ describe('Prime packaging boundary', () => {
     expect(manifest.files).toContain('skills')
     expect(manifest.exports).toHaveProperty('./tool-restrictions')
     expect(manifest.exports).toHaveProperty('./refine-skill-provider')
-    const preset = await loadDialect('../agent-presets/prime/agent.cordis.yml')
+    const preset = await loadPrimePreset()
+    expect(preset).toContainEqual({ id: 'prime-refine-skill', name: 'dsh-prime-agent/refine-skill-provider' })
     expect(preset).toContainEqual({
       id: 'prime-tool-restrictions',
       name: 'dsh-prime-agent/tool-restrictions',
       config: { deny: ['workflow'] },
     })
-    expect(preset).toContainEqual({ id: 'prime-refine-skill', name: 'dsh-prime-agent/refine-skill-provider' })
-    expect(preset.find(row => row.id === 'tool-skill')).toBeUndefined()
     expect(preset.find(row => row.id === 'tool-workflow')).toBeUndefined()
     expect(preset.find(row => row.id === 'tool-ralph')).toBeUndefined()
   })
@@ -202,7 +200,7 @@ describe('Prime packaging boundary', () => {
   it('keeps the runtime and preset stateDirectory textually identical', async () => {
     const patches = await loadDialect('../cordis.patch.yml')
     const runtime = patches.flatMap(row => row.insert ?? []).find(row => row.id === 'prime-code-runtime')
-    const preset = (await loadDialect('../agent-presets/prime/agent.cordis.yml')).find(row => row.id === 'prime-agent')
+    const preset = (await loadPrimePreset()).find(row => row.id === 'prime-agent')
 
     const runtimeExpr = stateDirectoryExpr(runtime)
     const presetExpr = stateDirectoryExpr(preset)

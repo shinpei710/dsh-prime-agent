@@ -10,6 +10,6 @@
     "localCheckout": "../deepseek-harness",
     "baselineCommit": "b150a551b8d465e31e418e1b2eaf5e79bbb7d28e",
     "baselineCommittedAt": "2026-08-21T20:03:37+08:00",
-    "presetSnapshot": "agent-presets/prime/agent.cordis.yml copies apps/cli/config/agent-presets/code/agent.cordis.yml at this commit, except for its documented Prime persona, plugin row, and bounded projection row; diff on every sync pass"
+    "presetSnapshot": "presets/prime.patch.yml carries the independent Prime agent-plane composition; diff its config.plugins against current shipped preset declarations on every sync pass"
   }
 }

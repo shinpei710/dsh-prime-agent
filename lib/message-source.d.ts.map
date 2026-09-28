@@ -1,0 +1,1 @@
+{"version":3,"file":"message-source.d.ts","sourceRoot":"","sources":["../src/message-source.ts"],"names":[],"mappings":"AAAA,oFAAoF;AACpF,OAAO,QAAQ,sBAAsB,CAAC;IACpC,UAAU,gBAAgB;QACxB,KAAK,EAAE;YACL,QAAQ,CAAC,IAAI,EAAE,OAAO,CAAA;YACtB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;SACtB,CAAA;KACF;CACF;AAED,OAAO,EAAE,CAAA"}

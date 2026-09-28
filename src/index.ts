@@ -7,6 +7,7 @@ import z from '@deepseek-ai/schemastery'
 import { defineTool, renderToolsSdk } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import './message-source.js'
 import { registerApplyPatch } from './apply-patch/plugin.js'
 import { registerContinual } from './continual/plugin.js'
 import { modelTarget, registerRefineCommand } from './continual/command.js'
@@ -21,13 +22,8 @@ import { createReplBindings, REPL_TOOL_NAME } from './repl/bridge.js'
 export const name = 'prime-agent'
 export const inject = ['tools', 'systemPrompt', 'primeRealmRuntime']
 
-/**
- * The model-visible output budget one cell is told it has, in bytes. Keep it
- * equal to the preset's `prime-spill-policy.maxInlineBytes`: the prompt states
- * this number as the per-cell display budget, and the spill policy is what
- * enforces it.
- */
-const DEFAULT_VISIBLE_OUTPUT_BUDGET_BYTES = 12000
+/** Estimated-token cap mirrored from the Prime spill-policy declaration. */
+const DEFAULT_VISIBLE_OUTPUT_BUDGET_TOKENS = 3000
 
 /** Current configuration surface; removed legacy state and options are not accepted. */
 export interface Config {
@@ -36,7 +32,7 @@ export interface Config {
   refinementMaxTokens?: number
   refinementMaxConversationChars?: number
   requireOrchestrationTools?: boolean
-  visibleOutputBudgetBytes?: number
+  visibleOutputBudgetTokens?: number
   continual?: Partial<HarnessLimits>
   llm?: Partial<LlmBindingLimits>
 }
@@ -48,7 +44,7 @@ export const Config: z<Config> = z.object({
   refinementMaxTokens: z.natural().min(256).default(4096),
   refinementMaxConversationChars: z.natural().min(1000).default(80000),
   requireOrchestrationTools: z.boolean().default(true),
-  visibleOutputBudgetBytes: z.natural().min(1000).default(DEFAULT_VISIBLE_OUTPUT_BUDGET_BYTES),
+  visibleOutputBudgetTokens: z.natural().min(1).default(DEFAULT_VISIBLE_OUTPUT_BUDGET_TOKENS),
   continual: z.object({
     maxEntriesPerScope: z.natural().min(1).default(64),
     maxEntryIdChars: z.natural().min(1).default(128),
@@ -94,9 +90,10 @@ function positiveLimits<T extends object>(defaults: T, partial: Partial<T> | und
   return limits
 }
 
-/** The fixed REPL contract. `budgetBytes` is the per-cell display budget the spill policy enforces. */
-function replAgentPrompt(budgetBytes: number): string {
-  const budget = `${Math.round(budgetBytes / 1000)} KB`
+/** The fixed REPL contract. `budgetTokens` is the estimated-token cap the spill policy enforces. */
+function replAgentPrompt(budgetTokens: number): string {
+  const budget = budgetTokens.toLocaleString('en-US')
+  const characters = (budgetTokens * 4).toLocaleString('en-US')
   return `## Persistent TypeScript REPL
 
 Call only \`repl\` directly. In the TypeScript code passed to \`repl\`, use the
@@ -105,7 +102,8 @@ declaration and its comments. \`import\` and \`require\` are unavailable.
 
 Only the cell's completion value (its last expression) and \`console.log\` output
 enter the conversation; every \`tools.*\` result stays in the REPL until you display
-part of it. Visible output per cell is budgeted at about ${budget}: a larger display
+part of it. Visible output per cell is budgeted at ${budget} estimated tokens
+(about ${characters} text characters under the host estimate): a larger display
 is spilled to a file and replaced by a preview, so filter, slice, count, or aggregate
 in code and display only what the next decision needs. Combine related work when it
 clarifies the next decision, and keep each display focused. When reducing source
@@ -230,7 +228,7 @@ function namespaceDeclaration(
 }
 
 interface PromptOptions {
-  visibleOutputBudgetBytes: number
+  visibleOutputBudgetTokens: number
   llm: LlmBindingLimits
 }
 
@@ -278,7 +276,7 @@ function sdkText(ctx: Context, agent: Agent, options: PromptOptions): string {
     namespaceDeclaration('jobs', jobs),
   ].filter((section): section is string => section !== undefined)
   const patterns = REPL_PATTERN_TOOLS.every(tool => available.has(tool)) ? `\n\n${REPL_PATTERNS}` : ''
-  return `${replAgentPrompt(options.visibleOutputBudgetBytes)}${patterns}\n\nAvailable functions and values:\n\n\`\`\`ts\n${declarations.join('\n\n')}\n\`\`\``
+  return `${replAgentPrompt(options.visibleOutputBudgetTokens)}${patterns}\n\nAvailable functions and values:\n\n\`\`\`ts\n${declarations.join('\n\n')}\n\`\`\``
 }
 
 export interface ReplExecutionResult {
@@ -381,11 +379,11 @@ export function apply(ctx: Context, config: Config): void {
   if (stateDirectory.length === 0) throw new Error('dsh-prime-agent: stateDirectory must not be empty')
   const continualLimits = positiveLimits(CONTINUAL_DEFAULTS, config.continual, 'continual')
   const llmLimits = positiveLimits(LLM_BINDING_DEFAULTS, config.llm, 'llm')
-  const visibleOutputBudgetBytes = config.visibleOutputBudgetBytes ?? DEFAULT_VISIBLE_OUTPUT_BUDGET_BYTES
-  if (!Number.isSafeInteger(visibleOutputBudgetBytes) || visibleOutputBudgetBytes < 1) {
-    throw new Error('dsh-prime-agent: visibleOutputBudgetBytes must be a positive safe integer')
+  const visibleOutputBudgetTokens = config.visibleOutputBudgetTokens ?? DEFAULT_VISIBLE_OUTPUT_BUDGET_TOKENS
+  if (!Number.isSafeInteger(visibleOutputBudgetTokens) || visibleOutputBudgetTokens < 1) {
+    throw new Error('dsh-prime-agent: visibleOutputBudgetTokens must be a positive safe integer')
   }
-  const promptOptions: PromptOptions = { visibleOutputBudgetBytes, llm: llmLimits }
+  const promptOptions: PromptOptions = { visibleOutputBudgetTokens, llm: llmLimits }
   const identity = new RealmIdentityStore({ directory: join(stateDirectory, 'realm-identity') })
   const allowGlobalRefinement = config.allowGlobalRefinement ?? false
   const refinementMaxTokens = config.refinementMaxTokens ?? 4096

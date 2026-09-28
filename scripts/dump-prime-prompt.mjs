@@ -15,13 +15,42 @@ const MONITOR_PATCH = join(
   'cordis.patch.yml',
 )
 const PRIME_PATCH = join(PROJECT_ROOT, 'cordis.patch.yml')
-const PRIME_PRESET = join(PROJECT_ROOT, 'agent-presets/prime')
+const PRIME_PRESET_PATCH = join(PROJECT_ROOT, 'presets', 'prime.patch.yml')
 const PRIME_AGENT_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/index.js')).href
 const PRIME_REFINE_SKILL_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/refine-skill-provider.js')).href
 const PRIME_RESTRICTIONS_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/tool-restrictions.js')).href
 const PRIME_RUNTIME_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/runtime.js')).href
 const PRIME_CONTEXT_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/context-manager.js')).href
 const DEFAULT_OUTPUT = join(process.cwd(), 'prompt-dumps', 'prime-prompt.txt')
+
+// Native preset hosts keep shared registries/backends global and select these
+// model-facing contributions through one Agent declaration.
+const NATIVE_AGENT_ROWS = {
+  'tool-plugin-manager': true,
+  'tool-bash': true,
+  'tool-pwsh': true,
+  'tool-jobs': true,
+  'tool-fs': true,
+  'tool-fs-search': true,
+  'skill-filesystem': true,
+  'tool-skill': true,
+  'command-goal': true,
+  'tool-goal': true,
+  'plan-mode': true,
+  'compaction-basic': true,
+  'command-compact': true,
+  'tool-result-pruner': true,
+  'tool-subagent-control': true,
+  'tool-subagent-list-agents': true,
+  'tool-subagent': true,
+  'tool-subagent-fork': true,
+  'workflow-ptc': true,
+  'tool-workflow': true,
+  'tool-ralph': true,
+  'agent-instructions': true,
+  'tool-todo': true,
+  'tool-web': true,
+}
 
 function usage() {
   return [
@@ -127,16 +156,6 @@ function renderDump(request) {
   ].join('\n')
 }
 
-async function copyPrimePreset(target) {
-  await mkdir(target, { recursive: true })
-  const composition = (await readFile(join(PRIME_PRESET, 'agent.cordis.yml'), 'utf8'))
-    .replace(/(^\s*name:\s*)dsh-prime-agent\s*$/m, '$1' + PRIME_AGENT_URL)
-    .replace(/(^\s*name:\s*)dsh-prime-agent\/refine-skill-provider\s*$/m, '$1' + PRIME_REFINE_SKILL_URL)
-    .replace(/(^\s*name:\s*)dsh-prime-agent\/tool-restrictions\s*$/m, '$1' + PRIME_RESTRICTIONS_URL)
-    .replace(/(^\s*name:\s*)['"]?dsh-prime-agent\/context-manager['"]?\s*$/m, '$1' + PRIME_CONTEXT_URL)
-  await writeFile(join(target, 'agent.cordis.yml'), composition)
-  await writeFile(join(target, 'preset.yml'), await readFile(join(PRIME_PRESET, 'preset.yml'), 'utf8'))
-}
 
 function captureResponse() {
   return (async function* () {
@@ -170,8 +189,6 @@ async function main() {
   let handle
   try {
     const home = join(scratch, 'home')
-    const presetRoot = join(scratch, 'presets')
-    await copyPrimePreset(join(presetRoot, 'prime'))
     const configPath = join(configScratch, 'cordis.yml')
     await writeFile(configPath, '[]\n')
     process.env.DSH_HOME = home
@@ -179,7 +196,11 @@ async function main() {
     const basePatches = loadOverlayPatches('prime-prompt-dump', BASE_PATCH).map(patch => ({
       ...patch,
       ...(Array.isArray(patch.insert)
-        ? { insert: patch.insert.filter(entry => entry.id !== 'hmr') }
+        ? {
+            insert: patch.insert
+              .filter(entry => entry.id !== 'hmr')
+              .map(entry => NATIVE_AGENT_ROWS[entry.id] ? { ...entry, disabled: true } : entry),
+          }
         : {}),
     }))
     const primePatches = replacePluginName(
@@ -188,22 +209,36 @@ async function main() {
       PRIME_RUNTIME_URL,
     )
     const monitorPatches = loadOverlayPatches('prime-prompt-dump', MONITOR_PATCH)
-    const presetPatch = [{
+    const registryPatch = [{
       insert: [{
-        id: 'agent-presets',
-        name: '@deepseek-ai/dsh-agent-presets',
-        config: {
-          default: 'prime',
-          roots: [{ path: presetRoot, trust: 'system' }],
-          includeUserRoot: false,
-        },
+        id: 'agent-preset-registry',
+        name: '@deepseek-ai/dsh-agent-preset-registry',
+        config: { default: 'prime' },
       }],
     }]
+    const presetPatches = replacePluginName(
+      loadOverlayPatches('prime-prompt-dump', PRIME_PRESET_PATCH),
+      'dsh-prime-agent',
+      PRIME_AGENT_URL,
+    )
+    const resolvedPresetPatches = replacePluginName(
+      replacePluginName(
+        replacePluginName(
+          presetPatches,
+          'dsh-prime-agent/refine-skill-provider',
+          PRIME_REFINE_SKILL_URL,
+        ),
+        'dsh-prime-agent/tool-restrictions',
+        PRIME_RESTRICTIONS_URL,
+      ),
+      'dsh-prime-agent/context-manager',
+      PRIME_CONTEXT_URL,
+    )
 
     ctx = await boot(
       'prime-prompt-dump',
       configPath,
-      [...basePatches, ...monitorPatches, ...primePatches, ...presetPatch],
+      [...basePatches, ...monitorPatches, ...primePatches, ...registryPatch, ...resolvedPresetPatches],
       undefined,
       import.meta.url,
     )

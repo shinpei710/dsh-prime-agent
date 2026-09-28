@@ -169,7 +169,7 @@ async function setup(scenario: string, source: FixtureSource, queryFaults = fals
   })
   await ctx.plugin(TokenMeter)
   await ctx.plugin(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
-  await ctx.plugin(SpillPolicy, { maxInlineBytes: 12_000 })
+  await ctx.plugin(SpillPolicy, { maxInlineTokens: 3_000 })
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(LlmDeepSeek)
   await ctx.plugin(primeRuntime, { stateDirectory })

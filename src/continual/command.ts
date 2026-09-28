@@ -163,7 +163,7 @@ async function propose(ctx: Context, agent: Agent, scope: HarnessScope, stateTex
     instructions === undefined ? '' : `<user_refine_instructions>\n${instructions}\n</user_refine_instructions>`,
     'Review the preceding session conversation and return only the JSON proposal.',
   ].filter(Boolean).join('\n\n')
-  const messages = [createUserMessage({ content: [{ type: 'text', text: request }], source: { kind: 'plugin', plugin: 'dsh-prime-agent' } })]
+  const messages = [createUserMessage({ content: [{ type: 'text', text: request }], source: { kind: 'prime', name: 'dsh-prime-agent' } })]
   const options: GenerateOptions = {
     provider: target.provider,
     model: target.model,

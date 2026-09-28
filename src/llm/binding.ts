@@ -136,7 +136,7 @@ async function generate(ctx: Context, agent: Agent, request: QueryRequest, signa
   const options: GenerateOptions = {
     provider: target.provider,
     model: target.model,
-    messages: [createUserMessage({ content: [{ type: 'text', text: request.prompt }], source: { kind: 'plugin', plugin: 'dsh-prime-agent' } })],
+    messages: [createUserMessage({ content: [{ type: 'text', text: request.prompt }], source: { kind: 'prime', name: 'dsh-prime-agent' } })],
     ...(request.system === undefined ? {} : { system: request.system }),
     maxTokens: request.maxTokens,
     sessionId: agent.session.id,

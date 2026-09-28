@@ -1,12 +1,9 @@
 /**
  * Host runtime row for Prime: the plugin body behind `dsh-prime-agent/runtime`.
  *
- * It is mounted by the bundle patch as a pure INSERT beside the official
- * `ptc-runtime` row, and its whole job is composition — monitor its owning
- * parent, place the packaged Prime preset, and mount the trusted
- * `primeRealmRuntime` service. The official `ctx.ptcRuntime` is left to
- * the host: this row neither disables it nor replaces it, so non-Prime
- * sessions keep the official one-shot semantics from the shipped runtime.
+ * The bundle patch mounts it beside the official `ptc-runtime` row. It watches
+ * its owning parent and mounts the trusted `primeRealmRuntime` service. The
+ * official `ctx.ptcRuntime` remains available to non-Prime sessions.
  * @module dsh-prime-agent/runtime
  */
 import type { Context } from '@deepseek-ai/cordis';
@@ -51,11 +48,10 @@ export interface Config {
 }
 export declare const Config: z<Config>;
 /**
- * Monitor this host's owner, place the packaged preset, and mount the trusted
- * `primeRealmRuntime` service. The official `ptcRuntime` provider is
- * deliberately untouched: Realm ownership is claimed lazily per requested
- * Realm id, so unrelated host processes can share durable state without
- * sharing a live namespace.
+ * Monitor this host's owner and mount the trusted `primeRealmRuntime` service.
+ * The official `ptcRuntime` provider remains untouched. Realm ownership is
+ * claimed lazily per requested Realm id, so unrelated host processes can share
+ * durable state without sharing a live namespace.
  * @param ctx - the host context this row is mounted on.
  * @param config - validated plugin config.
  */

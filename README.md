@@ -30,7 +30,7 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
   <img src="./assets/readme/architecture.svg" width="100%" alt="repl {code} 经 Agent scope 用可信 exec.agent.id 解析 Realm identity,host primeRealmRuntime 服务准入持久 Realm Worker;官方 code-runtime row 未改动,非 Prime 会话继续官方 one-shot">
 </p>
 
-- 模型 catalog 只含 `repl`。其他 DSH 工具不直接可见：prompt assembly 把 tools 列表过滤到只剩 `repl`，并移除固定 Harness identity 与隐藏能力各自的 `tool:*` 独立提示；前者不提供操作事实，后者按外层直接工具编写，会与 Prime 路由冲突。生成 SDK 的 declaration/JSDoc 是 cell 内能力的唯一使用契约。直接调用其他工具会被 guard 拒绝，这些能力作为 cell 内预加载绑定出现；Prime preset 通过 `prime-tool-restrictions.config.deny` 明确排除通用 `workflow`（上游已移除 `str_replace_editor` 并默认关闭 `ralph`），通用 scoped 插件仅应用该配置；保留 `read`/`write`/`edit`/`apply_patch` 及其他所需能力。`tools.*` 调用向 Realm 程序返回 canonical value；若对象结果未经转换直接成为 cell completion，则使用 DSH 官方 `result.content` 展示，避免把 `edit.before/after` 等大 DTO 展开进上下文。`agents.*`（spawn/fork/list/send/interrupt）与 `jobs.*`（list/output/kill）是 continuable child 与后台任务的薄适配。Agent 固定提示与具体对话、任务、仓库和历史错误无关。`repl` 自身的 description 说明它用于在持久 cell 内编排/组合工具调用，且只有 completion 与 `console.log` 进入对话；固定提示在 declaration 之前给出三个归约型 TypeScript 样例（批量 + 归约、先 grep 定位再范围 read、跨候选早停），仅当 `grep` 与 `read` 都在 catalog 中时渲染。
+- 模型 catalog 只含 `repl`。Prime declaration 不挂载 `workflow` 或 `ralph`；若其他 Host bundle 提供全局 `workflow`，preset policy 会在每个已加入的 Agent context 上同步 inherited-tool restriction，而不修改 Host registry 或其他 preset。其余能力只作为 cell 内预加载的 `tools`、`agents`、`jobs` 绑定出现；直接从外层调用会被 guard 拒绝。Prompt assembly 从当前 Agent-local catalog 生成 declaration/JSDoc，并把外层 schema 过滤到 `repl`。`tools.*` 向 Realm 返回 canonical value；对象结果未经转换直接成为 completion 时才使用 DSH 官方 `result.content` 展示。
 - 路由信任 Agent 执行上下文。`repl` 要求拥有 Agent 会话:插件用可信 `exec.agent.id` 从共享 `realm-identity` 存储解析该会话稳定的不透明 Realm id,再把程序、本轮租约绑定与取消信号交给 host 侧的 `ctx.primeRealmRuntime.run(...)`。没有握手、没有模型可见的身份工具;缺少可信执行上下文或无法解析 Realm id 时明确失败,绝不降级。
 - Host 服务与官方运行时并存。`cordis.patch.yml` 只是把 `dsh-prime-agent/runtime` 作为新 row 插入,官方 `code-runtime` row 原样保留;非 Prime 会话继续使用官方 one-shot 语义,不存在 fallback。
 - Realm 内的绑定经跨 run 稳定的 Proxy 与 per-run binding lease 调用:schema、审批、沙箱、日志、并发和取消仍由 DSH 执行,run 结束立即撤销授权。
@@ -46,7 +46,7 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 - `agents.*` 还带两个无状态子模型调用：`agents.query({ prompt, system?, maxTokens? })` 返回 `{ text, truncated }`，`agents.queryMany({ prompts, system?, maxTokens? })` 按输入顺序返回 `{ replies }`。它们对已在 REPL 变量里的文本做一次性模型调用（摘要、分类、抽取、比较），走当前 Agent 的模型路由；与 `refine` 一样不注册为 DSH tool、不进入 `tools.*`、不产生 dispatch 日志，但写进生成的 `agents` 声明及其 JSDoc。回复只有被显示时才进入对话。预算由插件 `llm` 配置约束：单条 prompt 上限 200,000 字符、单批最多 20 条、批内并发 8、`maxTokens` 默认且上限 4096；越界在调用模型前拒绝。批内一项失败后停止领取新请求、取消同批在途请求并等其收尾，再报告失败下标；整批不返回成功项。并发限制按单批计算，多批并行会叠加；它不是会话级费用上限。`truncated: true` 的回复需作为不完整材料处理。需要工具或多步推理的子任务仍用 `agents.spawn`。它们挂在 `agents` 下而不是独立全局，是因为向 Realm 注入第五个全局会在两个 Realm 同时销毁时触发 Worker 的 V8 fatal（见架构文档）。
 
 模型指导以决策证据为准：归约保留来源、关键例外和未决项；单次调用足以回答时可直接使用。重要进展和用户纠正后更新任务笔记，主动切窗前保持笔记当前；自动切窗后的空笔记或旧笔记需结合历史原文核验。历史可回取不等于模型一定能自行恢复，任务级模型评测与成本统计见 [上下文工程评测](docs/eval-context-engineering.zh.md)。
-- Prime preset 为模型可见的工具结果配置 12KB best-effort spill 阈值，固定提示把同一数字作为每 cell 的事前显示预算告知模型（插件 `visibleOutputBudgetBytes`，默认 12000，须与 preset 的 `maxInlineBytes` 保持一致）；每个 `repl` 结果末尾追加一行 `Context: <已用> / <窗口> tokens`（host `tokenMeter` 对当前 Session 的估算与路由模型宣告的 contextWindow，在 cell 开始前测量，任一不可用时整行省略，对应 canonical value 的可选 `contextTokens`/`contextWindow`）。`repl` 的外层 canonical value 仍是可程序化读取的 lossless JSON（`logs`、可选 `result`、可信 presentation metadata 与可选上下文用量），但模型只看到无类型外壳的 notebook 文本：logs 和字符串原样显示，结构化值只 pretty-print 一次，空结果返回空文本；renderer 不添加 `[repl result: ...]`、`[repl logs]` 或 Markdown fence。展示缩短不改变已赋给 REPL 变量的 canonical value；spill notice 出现时，模型先从变量继续结构化处理，确需遗漏的格式化文本才 read/grep locator，并在 Windows 字符串中把 locator 的反斜杠改为正斜杠。TypeScript 解析错误只提取 Node parser stack 中的 cell 行列，不回显源码片段；普通程序异常只保留可行动的异常消息，不输出用户栈；成功值仍保留 canonical completion。
+- Prime preset 为模型可见的工具结果配置 3000 estimated-token best-effort spill 阈值。DSH 当前文本估算按每 token 四个字符计量，所以这对应约 12000 个文本字符；UTF-8 字节数取决于内容，绝不是字节硬上限。每个 `repl` 结果末尾追加一行 `Context: <已用> / <窗口> tokens`（host `tokenMeter` 对当前 Session 的估算与路由模型宣告的 contextWindow，在 cell 开始前测量，任一不可用时整行省略）。
 - 成功的非 `undefined` completion 由 runtime 自动保留在 generation-local 单槽中：优先把需要复用的值赋给命名变量，`$_` 表示最新 completion，下一个非 `undefined` completion 会替换它；`undefined` 不覆盖当前值，因此可先执行 `let saved = $_`。runtime-authored preview 由 nonce 验证后的 metadata 驱动，retained/opaque 提示要求在下一个产出 completion 的 cell 前保存为变量，预算拒绝会清空旧槽并明确新值不可恢复。presentation 不携带 numeric handle，opaque 值不做结构化渲染；用户主动返回同形 envelope 仍按普通 JSON 显示。
 - Realm 是 live-only 的：abort、timeout、OOM 会 hard-kill Worker 并丢失 namespace，下一次真正执行时会明确提示之前的 bindings 与保留结果已丢失。跨重启的检查点由程序显式写入持久任务文件。
 
@@ -66,26 +66,26 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 ```sh
 npm install
 npm run check:all
-dsh plugin --profile web add ./dsh-prime-agent https://github.com/yoke233/dsh-tool-monitor/archive/244e8eb1f4828c2c6cc4eee664b6d895b8e6e315.tar.gz
+dsh plugin --profile web add ./dsh-prime-agent https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz
 ```
 
-安装命令同时加入两个独立 bundle：`dsh-prime-agent` 的 patch 仍只在官方 `code-runtime` row 旁纯插入 `dsh-prime-agent/runtime` host row；`dsh-tool-monitor` 的 patch 以兼容 Registry 替换 Host 的具体 `jobs-local` 实现并注册 `job_monitor`。Prime preset 复用 Host 唯一的 `tool-jobs` controller，避免重复注册 completion listener；`jobs` REPL binding 仍提供 `job_output`、`job_list` 和 `job_kill`。Prime preset 在启动时落位到 `$DSH_HOME/.agent-presets`（仅缺失时），并挂载官方持久 Terminal。启用 Prime 模式只是为某个会话选中 Prime preset；默认 preset 与其他 preset 保持官方 one-shot 语义。落位后的 preset 不会被覆盖，删除 `$DSH_HOME/.agent-presets/prime` 并重启即可重新落位当前快照。
+安装命令同时加入两个独立 bundle。`dsh-prime-agent` 插入 Host 侧的 `prime-code-runtime`，并通过 `@deepseek-ai/dsh-agent-preset` 声明 `prime` preset；它不写入用户 preset 目录，也不改变部署默认值或用户选择。`dsh-tool-monitor` 使用 DSH 公共 Jobs 接口注册 `job_monitor`，不替换 Host Jobs registry。Prime preset 在 Agent scope 内挂载自己的 `tool-jobs` controller、`tool-skill` loader、Goal command/tool、REPL、Terminal、compaction 与 Subagent 工具；registry 和执行 backend 仍由 Host 唯一实例提供。
 
 Host runtime 会监控启动它的直接父进程。Windows 父 shell 被强制终止或 macOS/POSIX 子进程被重新托管时,插件会释放整个 Cordis tree、Realm Worker 与该进程持有的 Realm leases,随后退出;根级 dispose 未在 5 秒内结算时强制非零退出。它面向前台 `dsh` 生命周期,不支持把宿主有意脱离父进程作为 daemon 运行。
 
 ### TUI 运行
 
-Prime 的 `cordis.patch.yml` 是纯插入：官方 `code-runtime` row 原样保留，新增的 `prime-code-runtime` host row 注册 `primeRealmRuntime` 服务、监控父进程并落位 preset。TUI Profile 不需要额外的支持 bundle，也不会停用或替换官方 provider。
+Prime 的 `cordis.patch.yml` 只插入 `prime-code-runtime` Host row；`presets/prime.patch.yml` 通过标准 preset registry 注册 `prime`。TUI Profile 提供唯一的 Host registry，Prime 包把它作为 optional peer 使用，不创建第二套 settings、app-boot 或 preset registry。
 
 ```powershell
 npm pack
 $primePackage = Get-ChildItem -Filter 'dsh-prime-agent-*.tgz' |
   Sort-Object LastWriteTime -Descending |
   Select-Object -First 1 -ExpandProperty FullName
-dsh plugin --profile tui add $primePackage https://github.com/yoke233/dsh-tool-monitor/archive/244e8eb1f4828c2c6cc4eee664b6d895b8e6e315.tar.gz
+dsh plugin --profile tui add $primePackage https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz
 ```
 
-使用 `dsh --profile tui --dump-config` 核验组合结果中存在 `agent-presets`、`prime-code-runtime`、`monitor-jobs`、`tool-monitor`、官方 `tool-subagent-control` 和 `tui`，然后运行 `dsh --profile tui`。
+使用 `dsh --profile tui --dump-config` 核验组合结果中存在 `agent-preset-registry`、`preset-prime`、`prime-code-runtime`、`tool-monitor`、官方 `tool-subagent-control` 和 `tui`，然后运行 `dsh --profile tui` 并选择 `prime`。
 
 ### Headless 运行
 
@@ -137,17 +137,17 @@ $codexAdapterLink = 'link:' + ($codexAdapter -replace '\\', '/')
 dsh plugin --profile headless add $codexAdapterLink
 ```
 
-将隔离 profile 的 `profiles/headless/cordis.patch.yml` 设置为:
+将隔离 profile 的 `profiles/headless/cordis.patch.yml` 加入唯一的 Host preset registry；本包自己的 patch 已声明 `prime`：
 
 ```yaml
 - insert:
-    - id: agent-presets
-      name: '@deepseek-ai/dsh-agent-presets'
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
       config:
         default: prime
 ```
 
-启动前可用 `dsh --profile headless --dump-config` 核验组合结果中同时存在 `prime-headless-runner`、`prime-code-runtime`、`dsh-prime-agent` 和 `agent-presets`。然后在目标工作目录运行:
+启动前可用 `dsh --profile headless --dump-config` 核验组合结果中同时存在 `prime-headless-runner`、`prime-code-runtime`、`preset-prime` 和 `agent-preset-registry`。然后在目标工作目录运行：
 
 ```powershell
 $env:NODE_USE_ENV_PROXY = '1'  # Node 需要读取系统代理时启用
@@ -210,7 +210,7 @@ try {
 
 ## 编排工作流
 
-控制面 policy 把 TypeScript 定位为编排语言：循环、条件、解析、过滤、聚合与状态都在 cell 内完成，工具调用是普通 `await` 表达式，其类型化结果在同一 cell 内绑定、切片、组合；读取、搜索和命令结果绑定到命名变量，仅在输入与来源仍有效时复用；编辑、外部写入、child 修改或用户纠正后刷新受影响证据，并重新判断派生索引与计划。固定提示补上 code mode 的经济学：只有 cell 的 completion 与 `console.log` 进入对话，其余结果留在 REPL；每 cell 可见输出预算约 12 KB，超出即落盘换 preview，因此先在代码里 filter/slice/count/aggregate 再显示；额外往返比额外输出更贵，先减 cell 数，再在不增加往返的前提下收紧显示；「一个 cell 只有一个 `await tools.x()` 且原始结果直接成为 completion」是把 REPL 当语法糖的红旗，反向条款是一次 grep 或一次范围 read 能定位就直接读。不确定的文件路径从已知父目录 `glob`，不确定的目录路径通过 `pwsh` 检查父目录；只有任一失败会让全部成功结果都失去用途时才用 `Promise.all`，相互独立的读取、搜索和探测即使希望拿到全部答案也改用 `Promise.allSettled` 或逐项捕获 `ToolCallError`，保留成功结果并只重试失败项；副作用型 mutation 顺序执行。超过 64 KiB 的完成值由 runtime 生成有界 preview；原值通过准入时仍在 `$_`，应在运行下一个产生 completion 的 cell 前赋给命名变量，并从该变量继续切片、过滤或计数，不再整体显示。compaction 生成的 checkpoint 不影响 Realm：变量与函数仍然活着，来源仍有效时可直接继续；只有 `live namespace restarted` 通知才意味着 namespace 丢失，此时从文件重建并核对外部状态后再恢复 mutation。
+控制面 policy 把 TypeScript 定位为编排语言：循环、条件、解析、过滤、聚合与状态都在 cell 内完成，工具调用是普通 `await` 表达式，其类型化结果在同一 cell 内绑定、切片、组合；读取、搜索和命令结果绑定到命名变量，仅在输入与来源仍有效时复用；编辑、外部写入、child 修改或用户纠正后刷新受影响证据，并重新判断派生索引与计划。固定提示补上 code mode 的经济学：只有 cell 的 completion 与 `console.log` 进入对话，其余结果留在 REPL；每 cell 可见输出预算为 3000 estimated tokens（当前文本估算约 12000 字符，不是 UTF-8 字节上限），超出即落盘换 preview，因此先在代码里 filter/slice/count/aggregate 再显示；额外往返比额外输出更贵，先减 cell 数，再在不增加往返的前提下收紧显示；「一个 cell 只有一个 `await tools.x()` 且原始结果直接成为 completion」是把 REPL 当语法糖的红旗，反向条款是一次 grep 或一次范围 read 能定位就直接读。不确定的文件路径从已知父目录 `glob`，不确定的目录路径通过 `pwsh` 检查父目录；只有任一失败会让全部成功结果都失去用途时才用 `Promise.all`，相互独立的读取、搜索和探测即使希望拿到全部答案也改用 `Promise.allSettled` 或逐项捕获 `ToolCallError`，保留成功结果并只重试失败项；副作用型 mutation 顺序执行。超过 64 KiB 的完成值由 runtime 生成有界 preview；原值通过准入时仍在 `$_`，应在运行下一个产生 completion 的 cell 前赋给命名变量，并从该变量继续切片、过滤或计数，不再整体显示。compaction 生成的 checkpoint 不影响 Realm：变量与函数仍然活着，来源仍有效时可直接继续；只有 `live namespace restarted` 通知才意味着 namespace 丢失，此时从文件重建并核对外部状态后再恢复 mutation。
 
 慢任务使用非阻塞控制循环：交给 managed Job 或 continuable child，保存 id/输出位置后继续独立工作，或结束当前 turn 等待通知；不使用 sleep 轮询或长阻塞 `await` 占住交互。多回合或多 child 工作由直接面向用户的 root 在有意义里程碑简洁汇报结果、阻塞和下一步。委派判据：并行的重上下文调研或独立实现交给 agent，单次已知的查找、编辑或命令直接在 cell 内做；会淹没对话的探索（大范围搜索、长日志、多文件）交给 agent 并只要结论、计数和路径，不要转录。`subagent` 的 JSDoc 要求 prompt 含目标、报告格式、相关路径与边界，child 以几百字回报，大材料写文件。
 
@@ -222,7 +222,7 @@ Jobs 是独立的后台任务生命周期。后台 shell、后台 `terminal_send
 
 ## Prompt dump 脚本
 
-运行 `npm run prompt:dump` 可以启动安装在当前仓库中的 DSH base composition 和随包 Prime preset，组装一次真实的 Agent-scope prompt，但不会调用模型。脚本默认把纯文本报告写到当前目录的 `prompt-dumps/prime-prompt.txt`，只在终端输出文件路径，避免超大的 system prompt、runtime context 和 tool schema 进入终端工具块。`prompt-dumps/` 已加入 `.gitignore`。
+运行 `npm run prompt:dump` 会启动安装包中的 DSH base composition，以 native preset host 方式停用 base 的全局 Agent-visible rows，再挂载随包完整 Prime declaration，组装一次真实 Agent-scope prompt而不调用模型。Skill catalog、Jobs controls 和其他能力因此来自与 TUI 相同的 Agent-local ownership，不由旧全局 row 兜底。
 
 ```powershell
 npm run prompt:dump
@@ -237,7 +237,7 @@ npm run prompt:dump -- --stdout  # 明确需要直接打印时使用
 
 持续学习刻意放在次要位置。不要存研究资料、任务状态、工具输出或大上下文；只有出现重复失败、用户纠正或稳定可复用策略后才使用它。
 
-Prime 注册一个随包 `refine` Skill provider。Host 的正式 `dsh-tool-skill` 在首个模型请求前注入合并后的可用 Skill 目录；Prime preset 只增加 scoped filesystem provider，不再用同名 scoped tool shadow Host 的 catalog/loader。模型先通过 `tools.skill({ name: 'refine' })` 加载完整说明，再使用 Realm 预加载、按 cell lease 的 `refine.status()` / `refine.run(instructions?, options?)` 客户端。它不是 DSH tool，不出现在 `tools.*` 或生成 SDK 中，也不产生伪造的 tool dispatch 记录。`run` 只安排一次 turn-stopping refinement，并立即返回；同一 turn 再次调用只更新待处理的 scope/instructions。到停止边界时 Host 使用有界会话尾部与当前 harness 生成 proposal，经校验后提交，随后通过 `agent.steer(...)` 把结果交回 Agent，并用更新后的 prompt 继续。底层 `inspect/apply/rollback`、revision 和事务存储同样不进入模型 SDK。
+Prime 注册一个随包 `refine` Skill provider。Host 保留唯一 Skill registry，Prime preset 在 Agent scope 内挂载 `dsh-tool-skill` catalog/loader 与 filesystem provider，使首个模型请求获得合并目录并可通过 `tools.skill({ name: 'refine' })` 加载说明。Realm 随后使用预加载、按 cell lease 的 `refine.status()` / `refine.run(instructions?, options?)` 客户端；它不是 DSH tool，不进入 `tools.*` 或生成 SDK，也不产生伪造的 tool dispatch 记录。`run` 只安排一次 turn-stopping refinement，并立即返回；停止边界运行有界 planner/store，再通过 `agent.steer(...)` 把结果交回 Agent。
 
 人类仍可直接使用 `/refine [--local|--global] [instructions]`；该命令在 Agent idle maintenance 阶段运行同一个 planner/store。命令开始时写入标准 `command/run`，结束时以同一 `commandId` 写入 `command/done`；Web 与 TUI 可据此在聊天列表插入一条运行中的命令行，并在完成后原地更新。`/refine rollback <transaction-id> [--global]` 保留冲突安全 rollback。自动 interval/compaction refine 与效果观察仍未启用，因此模型主动 Skill、人类 command、Host auto-refine 是三个独立入口。
 
@@ -253,6 +253,7 @@ Prime 注册一个随包 `refine` Skill provider。Host 的正式 `dsh-tool-skil
 | `refinementMaxTokens` | `4096` | `/refine` 独立模型请求的最大输出 token |
 | `refinementMaxConversationChars` | `80000` | `/refine` 发送的有界、纯文本会话尾部字符数 |
 | `requireOrchestrationTools` | `true` | 要求 Agent catalog 具备 Subagent admission（`subagent`/`subagent_fork`）与 `agents`/`jobs` 控制（`list_agents`、`send_message`、`interrupt_agent`、`job_output`、`job_list`、`job_kill`） |
+| `visibleOutputBudgetTokens` | `3000` | 提示中的 estimated-token 预算；与 preset 的 `maxInlineTokens` 一致。当前文本估算约 12000 字符，不是字节上限 |
 | `continual` | 有界默认值 | 学习条目、事务、状态与 prompt 限制 |
 
 `dsh-prime-agent/runtime` 条目接受执行预算字段（`computeMs`、`maxWallMs`、`maxOutputBytes`、`maxOldGenerationSizeMb`）；显式值逐字透传，未配置时 Worker old-generation 使用 Prime 默认 64 MiB。Realm pool 治理项默认 `maxActiveRealms: 32`、`maxIdleMs: 600000`、`maxHostCallsPerRun: 200`、`maxParallelHostCallsPerRun: 16`。条目还接受单槽 completion 保留与投影上限（`maxCompletionRetainedBytes`、`maxCompletionRetainedNodes`、`maxCompletionOpaqueBytes`、`maxCompletionOpaqueNodes`、`maxCompletionFullBytes`、`maxCompletionProjectionBytes`）。

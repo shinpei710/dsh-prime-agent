@@ -68,7 +68,8 @@ declaration and its comments. `import` and `require` are unavailable.
 
 Only the cell's completion value (its last expression) and `console.log` output
 enter the conversation; every `tools.*` result stays in the REPL until you display
-part of it. Visible output per cell is budgeted at about 12 KB: a larger display
+part of it. Visible output per cell is budgeted at 3,000 estimated tokens
+(about 12,000 text characters under the host estimate): a larger display
 is spilled to a file and replaced by a preview, so filter, slice, count, or aggregate
 in code and display only what the next decision needs. Extra cells cost more than
 extra output: reduce round trips first, then keep displays small when doing so does
@@ -105,7 +106,7 @@ Backslashes in JSON previews are notation, not extra characters.
 Keep large source material in files and only compact working state in the REPL.
 ```
 
-「about 12 KB」由插件配置 `visibleOutputBudgetBytes`（默认 12000）渲染，须与 preset 的 `prime-spill-policy.maxInlineBytes` 一致。固定提示之后、declaration 之前，插件在 `grep` 与 `read` 都在 catalog 中时附一段 `Patterns:`，含三个各不超过六行的 TypeScript 样例：批量 grep 后按文件分组计数、先 grep 定位锚点再范围 read、跨候选文件早停。样例只使用相对路径与真实字段名（`matches[].path/lineNumber`、`lines[].number/text`），不含仓库、任务或历史内容。
+「3,000 estimated tokens」由插件配置 `visibleOutputBudgetTokens`（默认 3000）渲染，并与 preset 的 `prime-spill-policy.maxInlineTokens: 3000` 一致。当前固定文本估算约为 12000 字符；UTF-8 字节数取决于内容。固定提示之后、declaration 之前，插件在 `grep` 与 `read` 都在 catalog 中时附一段 `Patterns:`。
 
 固定提示不拼接：
 
@@ -328,7 +329,7 @@ full → rich projection → typed minimal reference → output-limit
 
 ## 8. Spill 组合
 
-Prime preset 对模型可见的外层 `repl` 文本应用 12KB best-effort spill threshold：
+Prime preset 对模型可见的外层 `repl` 文本应用 3000 estimated-token best-effort spill threshold（当前文本估算约 12000 字符，不是字节上限）：
 
 - Realm 内 canonical value 不被 spill 截断；
 - renderer 先生成完整 notebook 文本；

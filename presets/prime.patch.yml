@@ -1,0 +1,291 @@
+# Agent preset prime: the Prime-specific persistent REPL composition.
+# This declaration is profile data; it does not write into the user's preset directory.
+- insert:
+    - id: preset-prime
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: prime
+        name: Prime 模式
+        description: Persistent TypeScript REPL with native DSH capabilities
+        order: 5
+        plugins:
+          #
+          # This file is an AGENT-PLANE composition. The roster mounts it ONCE under a
+          # standing scope; every session naming it joins by scope parentage, so the
+          # tools and prompt sections registered here cover each joined agent while a
+          # session's own state stays keyed per Session/Agent inside the plugins. The
+          # host composition (`base.cordis.yml` + `web.cordis.yml`) keeps everything a
+          # preset must not own: the registries themselves, the sandbox and approval
+          # stack, persistence, and the model route.
+          #
+          # A service row here MUST sit inside a group carrying an `isolate` realm.
+          # Without one it publishes into the root realm, where it is process-global:
+          # another preset publishing the same name collides, and a host reader would
+          # resolve one preset's instance for every session. The preset registry rejects
+          # that at mount. `true` means this standing mount's private entry-local realm.
+          # A shared label does not pool instances: labels join realms, while this
+          # composition requires one private service set per standing preset mount.
+
+          # ── identity ────────────────────────────────────────────────────────────────
+
+          # The preset's own persona, shadowing the deployment default for this agent.
+          # `{{model}}` and `{{cwd}}` resolve from the agent's own route and workspace.
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                You are a helpful software engineer assistant. Your working directory is {{cwd}}.
+
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+
+          # ── persistent REPL ─────────────────────────────────────────────────────────
+
+          # Registers the sole model-visible `repl` tool. All other rows remain host-callable
+          # capabilities and are available only through bindings inside the persistent cell.
+          - id: prime-agent
+            name: dsh-prime-agent
+            config:
+              stateDirectory: !!js dshHomePath('prime-agent')
+
+          - id: prime-refine-skill
+            name: dsh-prime-agent/refine-skill-provider
+
+          # ── shell ───────────────────────────────────────────────────────────────────
+
+          # `shell-env` stays in the HOST composition: `apps/cli/src/web.ts` injects it to
+          # publish `DSH_WEB_URL`/`DSH_WEB_MODE`, and a host row that injects a service is
+          # the criterion for host-plane ownership — injection resolves before any session
+          # exists, so there is no agent to key by. Behind a preset realm those variables
+          # never reached the model's shell at all. Both shell tools consume the host
+          # registry from here; their executors (`bash-sandbox`/`pwsh-sandbox`) are
+          # host-plane too.
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+
+          # ── persistent terminal ─────────────────────────────────────────────────────
+
+          # Terminal sessions need Agent-scoped ownership while their backend continues
+          # to consume the Host sandbox policy and subprocess implementation. One private
+          # registry serves the standing Prime mount and keys every session by owner; the
+          # platform gate selects Bash on POSIX and PowerShell on Windows. Background
+          # terminal_send operations remain ordinary Host Jobs, so job_monitor can tee
+          # their output when the monitor bundle is installed alongside this package.
+          - id: persistent-terminal
+            name: cordis:group
+            group: true
+            isolate:
+              terminals: true
+            config:
+              - id: terminal-registry
+                name: '@deepseek-ai/dsh-terminal'
+
+              - id: terminal-bash
+                name: '@deepseek-ai/dsh-terminal-bash'
+                disabled: !!js process.platform === 'win32'
+                config:
+                  shellDialect: bash
+
+              - id: terminal-pwsh
+                name: '@deepseek-ai/dsh-terminal-bash'
+                disabled: !!js process.platform !== 'win32'
+                config:
+                  shellDialect: pwsh
+
+              - id: tool-terminal
+                name: '@deepseek-ai/dsh-tool-terminal'
+
+          # ── filesystem ──────────────────────────────────────────────────────────────
+
+          # Prime does not declare Workflow or Ralph tools. If another Host bundle
+          # contributes global workflow, this policy masks it on each joined Agent.
+          - id: prime-tool-restrictions
+            name: dsh-prime-agent/tool-restrictions
+            config:
+              deny:
+                - workflow
+
+          # Both register into the host `tools` registry and provide nothing, so
+          # they need no realm. The `fs` service and its policy stay in the host.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+
+          # ── background jobs ────────────────────────────────────────────────────────
+
+          # The Jobs registry stays on the Host. This Agent-local controller contributes
+          # job_output/job_list/job_kill and the completion listener only to Prime Agents.
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+
+          # ── skills ──────────────────────────────────────────────────────────────────
+
+          # The registry stays on the Host; the catalog/loader and filesystem provider
+          # are Agent-local contributions selected by this preset.
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+
+          # ── goals ───────────────────────────────────────────────────────────────────
+
+          # The Goal service and session driver stay on the Host. Prime contributes the
+          # command and model-facing tool selected for its Agent scope.
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+
+          # ── compaction ──────────────────────────────────────────────────────────────
+
+          # Keep the window engine private to Prime. Isolate toolResultPruner without
+          # mounting one, so this engine cannot resolve a Host pruner through ctx.get.
+          # Some transports retain the base Host compactor while mounting Agent presets;
+          # the context manager therefore runs a prepended Agent-scoped pressure pass, so
+          # a successful Prime replacement makes inherited pressure listeners no-op.
+          #
+          # `tokenMeter` is deliberately NOT in this realm: the meter stays on the HOST
+          # plane, and the rows here resolve that one instance. It takes no configuration,
+          # keys every fold by Session, and owns the context-meter projection units the
+          # browser reads for every session — behind a realm those units would come and go
+          # with whichever presets happen to be mounted. What a preset chooses is whether
+          # its agent rotates the working window, which is `prime-context-manager` below.
+          #
+          # `modelPolicies` lowers the pressure threshold for the DSH default DeepSeek
+          # route only. Its adapter advertises a 1,000,000-token window, so the shipped
+          # 0.8 ratio would not compact before 800k tokens; Prime cells accumulate tool
+          # output far faster than that, and long contexts degrade the model well before
+          # the window fills. 0.3 mirrors the 300k-in-1M trigger published by other
+          # long-context coding agents. Other routes keep the DSH defaults; retention
+          # uses the context manager's bounded recent tail. Older recorded content stays
+          # retrievable through history_search/history_read; no LLM summary is generated.
+          # One reminder is emitted within 16384 tokens of that pressure threshold so a
+          # long-running task can refresh its bounded recovery checkpoint before rotation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: prime-context-manager
+                name: 'dsh-prime-agent/context-manager'
+                config:
+                  stateDirectory: !!js dshHomePath('prime-agent')
+                  checkpointReminderTokens: 16384
+                  modelPolicies:
+                    - provider: deepseek-official
+                      model: deepseek-v4-flash
+                      thresholdRatio: 0.3
+
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+          # ── delegation and workflows ────────────────────────────────────────────────
+
+          # The `subagents` registry and its spawn/fork backends live in the HOST
+          # composition: the registry is a process singleton whose cross-session queries
+          # the api-proxy serves to the browser, and a provider name may only be
+          # registered once. This preset contributes the delegation TOOLS, which resolve
+          # that host registry.
+          #
+          # `workflows` is different — nothing outside an agent reads it — so every row
+          # that reaches it shares one entry-local realm here, and a consumer left
+          # outside would resolve a host registry this preset does not populate.
+          #
+          # `tool-subagent-report` is host-plane for the same reason as the registry,
+          # not because a preset may not want it: it registers a CONTINUABLE SETUP on
+          # that singleton rather than a tool this agent calls, and the setup list is
+          # not scope-aware — one copy per mounted preset means every child gets
+          # `report` registered once per live session, which throws on the second.
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+
+              - id: tool-subagent-list-agents
+                name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
+
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  backgroundMode: continuable
+
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+                  backgroundMode: continuable
+
+              # Production dsh does not install these optional providers. Install the
+              # matching Bundle in this Profile and restart the Host, then copy this
+              # preset and remove `disabled` from the matching tool row. Host availability
+              # alone grants no tool.
+              - id: tool-subagent-codex
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: true
+                config:
+                  provider: codex
+                  toolName: subagent_codex
+                  backgroundMode: one-shot
+                  maxDepth: provider-managed
+
+              - id: tool-subagent-claude-code
+                name: '@deepseek-ai/dsh-tool-subagent'
+                disabled: true
+                config:
+                  provider: claude-code
+                  toolName: subagent_claude_code
+                  backgroundMode: one-shot
+                  maxDepth: provider-managed
+
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+
+          # ── remaining model-facing rows ─────────────────────────────────────────────
+
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+
+          # The `web` service and its search provider stay in the host composition; only
+          # the model-facing tool is per-session.
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: false
+              searchTimeoutMs: 60000
+
+          # Prime keeps large nested tool projections bounded without changing canonical values.
+          # The REPL prompt states this estimated-token cap in advance. Keep it
+          # equal to `prime-agent.visibleOutputBudgetTokens` (default 3000).
+          - id: prime-spill-policy
+            name: '@deepseek-ai/dsh-spill-policy'
+            config:
+              maxInlineTokens: 3000
