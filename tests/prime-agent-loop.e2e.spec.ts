@@ -76,6 +76,9 @@ describe('Prime realm across deterministic agent-loop turns', () => {
       { kind: 'chunks', chunks: textResponse('424242') },
       { kind: 'chunks', chunks: toolCallResponse('spill-large', '"SPILL-".repeat(1000)') },
       { kind: 'chunks', chunks: textResponse('spilled') },
+      { kind: 'chunks', chunks: toolCallResponse('yield-turn', 'await tools.end_turn({})') },
+      { kind: 'chunks', chunks: toolCallResponse('resume-next-turn', 'secret') },
+      { kind: 'chunks', chunks: textResponse('resumed') },
     ]
     await writeFile(overrideFile, JSON.stringify(script))
 
@@ -112,9 +115,12 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     await send(ctx, agent, 'Store the sentinel with repl.')
     await send(ctx, agent, 'Read the sentinel with repl.')
     await send(ctx, agent, 'Return the large report with repl.')
+    await send(ctx, agent, 'Yield without requesting a further assistant message.')
+    expect(requests).toHaveLength(7)
+    await send(ctx, agent, 'Resume and read the sentinel again.')
     replay.assertConsumed()
 
-    expect(requests).toHaveLength(6)
+    expect(requests).toHaveLength(9)
     for (const request of requests) {
       expect(request.tools?.map(tool => tool.name)).toEqual(['repl'])
       expect(request.messages.filter(message => message.role === 'system').map(message => JSON.stringify(message.content)).join()).not.toContain('gated_probe')
@@ -126,11 +132,11 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     }
 
     const calls = agent.session.snapshotEvents().filter(event => event.type === 'tool/call')
-    expect(calls).toHaveLength(3)
+    expect(calls).toHaveLength(5)
     expect(calls.every(event => event.data.name === 'repl')).toBe(true)
 
     const results = agent.session.snapshotEvents().filter(event => event.type === 'tool/result')
-    expect(results).toHaveLength(3)
+    expect(results).toHaveLength(5)
     const scalar = results[1]?.type === 'tool/result'
       ? results[1].data.message.content
         .filter(block => block.type === 'text').map(block => block.text).join('')
@@ -155,12 +161,14 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     // No handshake/bootstrap dispatch exists any more: the realm is routed by
     // the plugin's own identity resolution, and nothing probes a bootstrap tool.
     const dispatches = agent.session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch')
-    expect(dispatches).toHaveLength(0)
+    expect(dispatches.map(event => event.data.name)).toEqual(['end_turn'])
+    expect(results[3]?.data.message.content).toContainEqual({ type: 'text', text: 'Turn ended.' })
+    expect(results[4]?.data.message.content).toContainEqual({ type: 'text', text: '424242' })
 
     const final = agent.session.snapshotEvents().findLast(event => event.type === 'assistant/message')
     const finalText = final?.type === 'assistant/message'
       ? final.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('')
       : ''
-    expect(finalText).toBe('spilled')
+    expect(finalText).toBe('resumed')
   })
 })

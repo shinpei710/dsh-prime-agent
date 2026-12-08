@@ -9,6 +9,7 @@ import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
 import { renderToolsSdk } from '@deepseek-ai/dsh-tool-executor-ptc'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import { registerBoard } from './board/tools.js'
 import './message-source.js'
 import { registerApplyPatch } from './apply-patch/plugin.js'
 import { registerContinual } from './continual/plugin.js'
@@ -259,6 +260,7 @@ function sdkText(ctx: Context, agent: Agent, options: PromptOptions, toolSet?: R
     available.has('list_agents') ? { member: 'list', target: 'list_agents' } : undefined,
     available.has('send_message') ? { member: 'send', target: 'send_message' } : undefined,
     available.has('interrupt_agent') ? { member: 'interrupt', target: 'interrupt_agent' } : undefined,
+    available.has('wait_agent') ? { member: 'wait', target: 'wait_agent' } : undefined,
   ].filter((alias): alias is CapabilityAlias => alias !== undefined)
   const jobs = [
     available.has('job_list') ? { member: 'list', target: 'job_list' } : undefined,
@@ -488,6 +490,21 @@ export function apply(ctx: Context, config: Config): void {
   }))
 
   registerApplyPatch(ctx)
+  registerBoard(ctx, join(stateDirectory, 'board'))
+  ctx.tools.register(defineTool({
+    name: 'end_turn',
+    description: 'Conclude this turn after this cell settles. Use as the final awaited call when you have already sent the user-facing reply or want to yield until new input.',
+    parameters: {},
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(_args, exec) {
+      exec.signal.throwIfAborted()
+      exec.concludeTurn()
+      return 'Turn ended.'
+    },
+  }))
   ctx.tools.setExecutor(new class extends NativeToolExecutor {
     override describe(tools: readonly ToolDefinition[]) {
       const repl = tools.find(tool => tool.name === REPL_TOOL_NAME)

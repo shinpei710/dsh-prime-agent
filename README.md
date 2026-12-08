@@ -63,12 +63,12 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 
 ## 安装与启用
 
-版本 0.7.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
+版本 0.8.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
 
 ```sh
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-prime-agent-0.7.0.tgz
+dsh plugin --profile web add ./dsh-prime-agent-0.8.0.tgz
 dsh --profile web --dump-config
 ```
 
@@ -225,6 +225,10 @@ Prime preset 的 `agents.spawn` 和 `agents.fork` 通过 DSH 启动子 Agent，�
 
 后台 shell 和 `terminal_send` 返回 Job ID。通过 `jobs.output`、`jobs.list`、`jobs.kill` 管理这些任务。大材料和大结果可以通过共享工作区文件交接，消息里附摘要与路径。
 
+`agents.wait({ timeout_ms })` 等待 DSH 收到待处理消息。等待返回后结束当前 cell，DSH 会在下一步交付消息。完成本轮时，可以在 cell 最后调用 `await tools.end_turn({})`，DSH 会保存工具结果并结束该轮。Realm 中已有变量在下一轮可继续使用。
+
+同一 Agent 树可通过 `tools.board_post` 和 `tools.board_read` 共享进度，使用 `tools.board_claim`、`tools.board_release` 协调任务，以及 `tools.board_vote`、`tools.board_tally` 汇总意见。看板内容保存在 `$DSH_HOME/prime-agent/board`，作为任务数据处理。Read 返回 `hasMore` 时，用最后一条记录的 `seq` 继续分页，否则用 `latestSeq` 读取更新。
+
 ## Prompt dump 脚本
 
 运行 `npm run prompt:dump` 会启动安装包中的 DSH base composition，以 native preset host 方式停用 base 的全局 Agent-visible rows，再挂载随包完整 Prime declaration，组装一次真实 Agent-scope prompt而不调用模型。Skill catalog、Jobs controls 和其他能力因此来自与 TUI 相同的 Agent-local ownership，不由旧全局 row 兜底。
@@ -286,3 +290,9 @@ npm run build
 ```
 
 `test:integration` 的 Vitest 进程设置 `DSH_RUN_INTEGRATION=1`；`test:model` 设置 `DSH_RUN_MODEL_E2E=1`，并且只有同时提供 `DEEPSEEK_API_KEY` 才会执行真实模型用例。默认 `npm test` 排除这两类测试。
+
+## Prime Agent 上游同步
+
+[Sync Prime Agent upstream](https://github.com/shinpei710/dsh-prime-agent/actions/workflows/prime-upstream.yml) 每天约日本时间 06:47 检查一次，也可手动运行。工作流比较固定的上游版本和 `main` 中跟 RLM、子 Agent、refine 有关的源码。发现变化后，Copilot 生成适配补丁和审阅记录。通过完整测试与打包检查后，工作流在本 fork 创建 PR。合并 PR 时才推进默认分支的比较点。
+
+手动运行时可选 **Test Copilot authentication without proposing a change** 检查当前 GitHub Actions 令牌能否调用 Copilot。账号需要可用的 Copilot Actions 权限与用量。若 GitHub 拒绝自动创建 PR，应在本仓库 **Settings → Actions → General → Workflow permissions** 检查是否允许 GitHub Actions 创建 PR。移植与暂缓项目见 [上游适配记录](docs/upstream-adaptations.md)。

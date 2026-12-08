@@ -165,10 +165,19 @@ describe('continuable orchestration through the model-facing repl', () => {
 
     const surface = await completes(agent, `({ agents: Object.keys(agents).sort(), jobs: Object.keys(jobs).sort() })`)
     expect(surface.result).toEqual({
-      agents: ['fork', 'interrupt', 'list', 'query', 'queryMany', 'send', 'spawn'],
+      agents: ['fork', 'interrupt', 'list', 'query', 'queryMany', 'send', 'spawn', 'wait'],
       jobs: ['kill', 'list', 'output'],
     })
   }, 30_000)
+
+  it('binds board tools to the caller’s tree even if another root is supplied', async () => {
+    const primary = await bootContinuable([])
+    const other = await ownerAgent('independent-root')
+    const posted = await completes(primary, `({ data: await tools.board_post({ topic: 'review', message: 'first tree' }) })`)
+    expect(posted.result).toMatchObject({ data: { post: { author: { sessionId: primary.id } } } })
+    const outside = await completes(other, `({ data: await tools.board_read({ root: 'continuable-parent' }) })`)
+    expect(outside.result).toEqual({ data: { posts: [], latestSeq: 0, hasMore: false } })
+  })
 
   it('admits independent external activations concurrently from the REPL', async () => {
     const started: string[] = []

@@ -8,7 +8,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LlmRuntime, { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import { parseRefineCommandOptions, registerRefineCommand } from '../src/continual/command.js'
+import { parseRefineCommandOptions, parseRefinementProposal, registerRefineCommand } from '../src/continual/command.js'
 import { HarnessStore } from '../src/continual/store.js'
 import type { HarnessLimits } from '../src/continual/types.js'
 
@@ -159,4 +159,15 @@ describe('/refine command', () => {
     expect(denied?.result).toEqual({ kind: 'error', text: 'Global refinement is disabled by deployment policy.' })
     expect(adapter.requests).toHaveLength(1)
   })
+})
+
+it('repairs an unescaped newline in a complete refinement reply', () => {
+  const reply = String.raw`{"rationale":"Keep escaped \"quotes\" and literal` + '\nline breaks", "edits":[]}'
+  expect(parseRefinementProposal(reply)).toEqual({
+    rationale: 'Keep escaped "quotes" and literal\nline breaks',
+    edits: [],
+  })
+  expect(() => parseRefinementProposal(reply.replace('[]', '[{}'))).toThrow()
+  expect(() => parseRefinementProposal('{"rationale":\u0001"bad", "edits":[]}')).toThrow()
+  expect(() => parseRefinementProposal('{"rationale":"bad\\\nline", "edits":[]}')).toThrow()
 })

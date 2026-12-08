@@ -2,7 +2,7 @@
 
 [English](upstream-sync.md)
 
-本手册用于让 `dsh-prime-agent` 持续跟进 Prime Agent 的设计，同时避免把适配层变成源码 fork。机器可读基线记录在 [upstream-baseline.json](upstream-baseline.json)。
+本手册用于让 `dsh-prime-agent` 持续跟进 Prime Agent 的设计，同时避免把适配层变成源码 fork。完整审阅基线记录在 [upstream-baseline.json](upstream-baseline.json)。自动比较点由 [.github/upstream-prime.rev](../.github/upstream-prime.rev) 提供，该比较覆盖的路径及本轮采纳和暂缓的行为见 [上游适配记录](upstream-adaptations.md)。
 
 ## 基线规则
 

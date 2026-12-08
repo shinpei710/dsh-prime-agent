@@ -134,3 +134,5 @@ This record is not an upstream baseline change; it documents one destructive rep
 - Prime MCP programs run in Kernel/ACP runtimes; the DSH counterpart belongs to the Host tool registry, so only MCP clients/tools explicitly installed by the profile enter the repl cell bindings.
 
 These gaps are deliberate until a product requirement and a DSH-native ownership path justify closing them.
+
+For the selected runtime paths tracked by GitHub Actions and the current adopted or deferred behavior, see [the compatibility review](upstream-adaptations.md).

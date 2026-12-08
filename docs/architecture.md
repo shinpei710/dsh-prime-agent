@@ -197,6 +197,12 @@ Worker 通过 Inspector 取得 cell 的末尾表达式并执行一次有界分�
 
 idle Worker 不阻止 host 退出，并在 `maxIdleMs` 后回收。一次 hard kill 只计一次 generation 变化；尚未真正进入 Worker 的调用不会错误消费 namespace-loss notice。
 
+## 回合结束与树内协作
+
+`tools.end_turn({})` 通过 DSH 工具结果的 conclusion 标志结束该轮。只有成功的外层 `repl` 结果把标志交给 Agent Loop。该调用作为 cell 最后一步，可保留该 Realm 的 live namespace。`agents.wait` 复用 `wait_agent` 的事件订阅、超时与取消；消息由 Agent Loop 在 cell 完成后交付。
+
+看板用 DSH 的 live Agent 和 `subagents.rootOf` 解析归属。文件名取根 Session ID 的哈希，模型参数不决定目标树。所有写入同一文件的操作使用 Host 的跨进程锁和原子替换；读操作取原子快照。保留 256 条 post、64 个有效 claim、32 个提案和每提案 32 票，单个文档上限 1 MiB。带 key 的 post 更新会产生新序号，认领只能由持有者释放，且到期后可由其他成员接管。票按 Session 覆盖更新。看板属于任务状态，不加入 `refine` 或自动拼入提示。
+
 ## Agent 编排与文件交接
 
 Prime preset 复用 DSH 的 continuable Subagent 架构：

@@ -207,7 +207,7 @@ export function createReplBindings(
   const bindings: PtcBindingNamespace[] = [{ global: 'tools', functions: raw, errorClass: { name: 'ToolCallError', memberNameProperty: 'toolName' } }]
   const agents = namespace('agents', {
     spawn: available.has('subagent') ? 'subagent' : 'subagent_fork',
-    fork: 'subagent_fork', list: 'list_agents', send: 'send_message', interrupt: 'interrupt_agent',
+    fork: 'subagent_fork', list: 'list_agents', send: 'send_message', interrupt: 'interrupt_agent', wait: 'wait_agent',
   }, agentFunctions)
   const jobs = namespace('jobs', { list: 'job_list', output: 'job_output', kill: 'job_kill' })
   if (agents !== undefined) bindings.push(agents)

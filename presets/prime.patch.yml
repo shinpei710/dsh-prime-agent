@@ -75,8 +75,7 @@
           # to consume the Host sandbox policy and subprocess implementation. One private
           # registry serves the standing Prime mount and keys every session by owner; the
           # platform gate selects Bash on POSIX and PowerShell on Windows. Background
-          # terminal_send operations remain ordinary Host Jobs, so job_monitor can tee
-          # their output when the monitor bundle is installed alongside this package.
+          # terminal_send operations remain ordinary Host Jobs with readable output.
           - id: persistent-terminal
             name: cordis:group
             group: true

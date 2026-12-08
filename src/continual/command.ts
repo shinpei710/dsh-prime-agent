@@ -78,7 +78,17 @@ function extractJsonObject(text: string): unknown {
   const start = unfenced.indexOf('{')
   const end = unfenced.lastIndexOf('}')
   if (start < 0 || end < start) throw new Error('refinement model did not return a JSON object')
-  try { return JSON.parse(unfenced.slice(start, end + 1)) as unknown } catch {
+  const candidate = unfenced.slice(start, end + 1)
+  try {
+    return JSON.parse(candidate) as unknown
+  } catch {
+    // Retry only literal control characters inside quoted JSON strings.
+    const escaped = candidate.replace(/"(?:\\[\s\S]|[^"\\])*"/gu, literal =>
+      literal.replace(/(\\[\s\S])|[\u0000-\u001f]/gu, (character, escapedPair: string | undefined) =>
+        escapedPair ?? JSON.stringify(character).slice(1, -1)))
+    if (escaped !== candidate) {
+      try { return JSON.parse(escaped) as unknown } catch { /* Keep the strict parse error. */ }
+    }
     throw new Error('refinement model returned invalid JSON')
   }
 }
