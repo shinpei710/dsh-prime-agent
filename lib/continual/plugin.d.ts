@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { PtcBindingNamespace } from '@deepseek-ai/dsh-ptc-runtime';
+import { type AutoRefineConfig } from './auto.js';
 import { HarnessStore } from './store.js';
 import type { HarnessLimits } from './types.js';
 export interface ContinualConfig {
@@ -10,6 +11,7 @@ export interface ContinualConfig {
     limits: HarnessLimits;
     maxTokens: number;
     maxConversationChars: number;
+    autoRefine?: Partial<AutoRefineConfig> | undefined;
 }
 export interface RefineStatus {
     pending: boolean;

@@ -153,6 +153,12 @@ context-manager 配置：`stateDirectory` 必填；`thresholdRatio` 默认 0.8�
 
 每个 cell 同时受 host-call 总量和并发量限制，超限调用被拒绝，不扩大权限。
 
+### 批量委派与结果收集
+
+`agents.spawn_many` 在调用前验证名称、重复项和当前委派工具的参数声明。批内最多 8 个启动请求在途，每次实际启动沿用调用者的 DSH tool set、父 token、工具策略与取消信号。发现失败后停止领取新任务，等在途启动结算并按原顺序返回结果。
+
+`agents.collect` 通过父会话的 DSH catalog 限定直接子 Agent。Host 的 `subagent/start` 与 `subagent/end` 提供每个执行周期的状态、终止原因及最终文本。等待由选中项的状态和截止时间驱动。重启后的读取可使用父会话持久化的 `subagent-settled` 通知。调用取消、Agent 销毁和插件卸载都会清理等待。
+
 ### 子模型调用 `agents.query` / `agents.queryMany`
 
 `agents` 命名空间在委派别名之外还带两个私有成员：`agents.query({ prompt, system?, maxTokens? })` 返回 `{ text, truncated }`，`agents.queryMany({ prompts, system?, maxTokens? })` 按输入顺序返回 `{ replies }`。它们与 `refine` 走同一条私有 binding 路径：不注册为 DSH tool、不进入 `tools.*`/`ToolArgsMap`、不产生 `tool/ptc-dispatch` 记录，但写进生成的 `agents` 声明及其 JSDoc（上游 Prime 明令不得发明未声明的 wrapper）。每次调用用 `ctx.llm.stream()` 对当前 Agent 的路由（最近一次请求 envelope，否则创建选项）发起无工具的一次性请求，`sessionId` 归属当前 Session，取消信号来自本次 cell；回复至 `maxTokens` 截断时返回 `truncated: true` 而不是失败。预算由插件 `llm` 配置约束：单条 prompt/system 上限 `maxPromptChars`（默认 200,000 字符）、单批 `maxBatchSize`（默认 20）、批内并发 `maxConcurrency`（默认 8）、`maxTokens` 默认且上限 4096；越界在调用模型前拒绝，批内单条失败带下标整批拒绝。这是 RLM 范式里「对 N 个 chunk 各做一次无状态子调用并把结果收进变量」的原语；与 `agents.spawn` 的分工由声明的 JSDoc 说明：需要工具或多步推理的子任务用 `spawn`，对已在变量里的文本做语义归约用 `query`。它不经过 approval（不是工具调用），计费归当前 Session；UI 当前看不到这些子调用，是已知缺口。bridge 只允许把这类额外成员加到 `agents` 上，且不得与委派别名同名。
@@ -237,7 +243,9 @@ handoff file 是写入时刻的快照；“写后不改”由 policy 约束，�
 
 人类侧 `/refine [--local|--global] [instructions]` 仍通过 DSH `ctx.commands.register` 注册。命令注册表在 handler 开始前记录 `command/run`，settle 后以同一 `commandId` 记录 `command/done`，让 Web 与 TUI 的通用命令投影在聊天列表中先显示运行节点、再原地更新结果。handler 使用 `Agent.runMaintenance` 与普通 turn 串行，按 `session.requestHeader()?.config`、再按 `agent.options` 复用 provider/model；它只向 `ctx.llm.stream()` 发送有界、图片已投影的文本会话尾部、当前 scope 摘要和可选指令，不开放工具。输出必须是 JSON proposal；截断、取消、非 stop、JSON/shape 错误或 revision 冲突全部 fail closed。空 edits 不落盘，非空 edits 走同一个 `HarnessStore.apply`。`/refine rollback <transaction-id> [--global]` 直接复用 `HarnessStore.rollback`。
 
-Host 内部 store 继续以显式 inspect/apply/rollback、`expected_revision`、磁盘锁内 revision 复查和 conflict-safe rollback 实现。每笔事务保存 before/after，历史有界保留；skill/subagent entry 必须引用调用时真实可见的工具，不能把 `repl` transport 当作 SDK member。local state 以 Session id 的 SHA-256 摘要命名。`allowGlobalRefinement` 默认为 false，此时所有显式 global refinement 都拒绝；启用后使用单一 `global.json`。模型 Skill 与人类 command 都没有效果观察或 global 人工批准流程；turn interval/compaction auto-refine 仍未启用。
+Host 内部 store 继续以显式 inspect/apply/rollback、`expected_revision`、磁盘锁内 revision 复查和 conflict-safe rollback 实现。每笔事务保存 before/after，历史有界保留；skill/subagent entry 必须引用调用时真实可见的工具，不能把 `repl` transport 当作 SDK member。local state 以 Session id 的 SHA-256 摘要命名。`allowGlobalRefinement` 默认为 false，此时所有显式 global refinement 都拒绝；启用后使用单一 `global.json`。
+
+主会话的可选 `autoRefine` 在 turn-stopping 合并轮次阈值和成功的 `compaction/end`。冷却计时与同轮去重属于 live Agent。无工具审核必须返回明确的肯定决定，才可生成使用同一 revision 检查的提案。自动事务只允许新增或更新 local memory。显式 `refine.run()` 请求优先，出现待处理输入时自动路径让出，完成后在下一次正常构建 prompt 时加载新条目。
 
 进入 prompt 的 entry 是有界、JSON 引用的非可信建议。它不能替代基础 system prompt，也不能覆盖当前 user 指令、权限、sandbox 或工具约束。任务数据、研究材料、执行进度和大上下文不属于 Continual Harness。
 
@@ -270,6 +278,7 @@ Agent-scope `dsh-prime-agent`：
 | `allowGlobalRefinement` | `false` | 是否允许 global harness 读取和写入。 |
 | `refinementMaxTokens` | `4096` | `/refine` 辅助模型请求的最大输出 token。 |
 | `refinementMaxConversationChars` | `80000` | `/refine` 会话尾部文本预算。 |
+| `autoRefine` | 默认关闭 | `everyTurns: 8`、`onCompaction: true`、`cooldownMs: 600000`。 |
 | `requireOrchestrationTools` | `true` | 是否在 prompt assembly 时要求 Agent catalog 具备 Subagent admission（`subagent`/`subagent_fork`）与 `agents`/`jobs` 控制（`list_agents`、`send_message`、`interrupt_agent`、`job_output`、`job_list`、`job_kill`）。 |
 | `visibleOutputBudgetTokens` | `3000` | 固定提示告知模型的 estimated-token 预算；须与 preset `prime-spill-policy.maxInlineTokens` 一致。当前文本估算约 12000 字符，不承诺 UTF-8 字节上限。 |
 | `continual` | 有界默认值 | entry、evidence、transaction、状态文件和 prompt 预算。 |

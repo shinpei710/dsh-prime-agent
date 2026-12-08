@@ -14,9 +14,11 @@ import './message-source.js'
 import { registerApplyPatch } from './apply-patch/plugin.js'
 import { registerContinual } from './continual/plugin.js'
 import { modelTarget, registerRefineCommand } from './continual/command.js'
+import { AUTO_REFINE_DEFAULTS, type AutoRefineConfig } from './continual/auto.js'
 import type { HarnessLimits } from './continual/types.js'
 import { createLlmFunctions, LLM_BINDING_DEFAULTS, LLM_NAMESPACE_DOC, renderLlmMembers, type LlmBindingLimits } from './llm/binding.js'
 import { registerPolicy } from './policy.js'
+import { registerAgentOrchestration } from './orchestration/tools.js'
 import { RealmIdentityStore } from './realm/identity.js'
 import type { ReplPresentation } from './realm/protocol.js'
 import type {} from './realm/runtime.js'
@@ -34,6 +36,7 @@ export interface Config {
   allowGlobalRefinement?: boolean
   refinementMaxTokens?: number
   refinementMaxConversationChars?: number
+  autoRefine?: Partial<AutoRefineConfig>
   requireOrchestrationTools?: boolean
   visibleOutputBudgetTokens?: number
   continual?: Partial<HarnessLimits>
@@ -46,6 +49,12 @@ export const Config: z<Config> = z.object({
   allowGlobalRefinement: z.boolean().default(false),
   refinementMaxTokens: z.natural().min(256).default(4096),
   refinementMaxConversationChars: z.natural().min(1000).default(80000),
+  autoRefine: z.object({
+    enabled: z.boolean().default(AUTO_REFINE_DEFAULTS.enabled),
+    everyTurns: z.natural().min(1).default(AUTO_REFINE_DEFAULTS.everyTurns),
+    onCompaction: z.boolean().default(AUTO_REFINE_DEFAULTS.onCompaction),
+    cooldownMs: z.natural().default(AUTO_REFINE_DEFAULTS.cooldownMs),
+  }),
   requireOrchestrationTools: z.boolean().default(true),
   visibleOutputBudgetTokens: z.natural().min(1).default(DEFAULT_VISIBLE_OUTPUT_BUDGET_TOKENS),
   continual: z.object({
@@ -261,6 +270,9 @@ function sdkText(ctx: Context, agent: Agent, options: PromptOptions, toolSet?: R
     available.has('send_message') ? { member: 'send', target: 'send_message' } : undefined,
     available.has('interrupt_agent') ? { member: 'interrupt', target: 'interrupt_agent' } : undefined,
     available.has('wait_agent') ? { member: 'wait', target: 'wait_agent' } : undefined,
+    available.has('subagent_spawn_many') && (available.has('subagent') || available.has('subagent_fork'))
+      ? { member: 'spawn_many', target: 'subagent_spawn_many' } : undefined,
+    available.has('subagent_collect') ? { member: 'collect', target: 'subagent_collect' } : undefined,
   ].filter((alias): alias is CapabilityAlias => alias !== undefined)
   const jobs = [
     available.has('job_list') ? { member: 'list', target: 'job_list' } : undefined,
@@ -398,7 +410,9 @@ export function apply(ctx: Context, config: Config): void {
     limits: continualLimits,
     maxTokens: refinementMaxTokens,
     maxConversationChars: refinementMaxConversationChars,
+    autoRefine: config.autoRefine,
   })
+  registerAgentOrchestration(ctx)
   registerRefineCommand(ctx, continual.store, {
     allowGlobal: allowGlobalRefinement,
     limits: continualLimits,

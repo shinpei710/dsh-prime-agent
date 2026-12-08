@@ -5,6 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { PtcBindingNamespace, PtcJsonValue } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import { autoRefineScheduler, type AutoRefineConfig } from './auto.js'
 import { runRefinement, type RefineCommandConfig } from './command.js'
 import { HarnessStore, renderHarnessState } from './store.js'
 import type { HarnessLimits, HarnessScope } from './types.js'
@@ -15,6 +16,7 @@ export interface ContinualConfig {
   limits: HarnessLimits
   maxTokens: number
   maxConversationChars: number
+  autoRefine?: Partial<AutoRefineConfig> | undefined
 }
 
 interface PendingRefinement {
@@ -67,6 +69,7 @@ export function registerContinual(ctx: Context, config: ContinualConfig): Contin
   const pending = new WeakMap<Agent, PendingRefinement>()
   const inFlight = new WeakSet<Agent>()
   const resumedAfterRefine = new WeakSet<Agent>()
+  const shouldAutoRefine = autoRefineScheduler(ctx, config.autoRefine)
 
   ctx.systemPrompt.section({ name: 'prime-agent:policy', order: 175, text: continualGuidance() })
   ctx.systemPrompt.context({
@@ -112,13 +115,18 @@ export function registerContinual(ctx: Context, config: ContinualConfig): Contin
   ctx.on('agent/status', ({ agent, status: nextStatus }) => {
     if (nextStatus === 'idle') resumedAfterRefine.delete(agent)
   })
-  ctx.on('agent/turn-stopping', async ({ agent, signal }) => {
+  ctx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
+    if (signal.aborted || inFlight.has(agent) || resumedAfterRefine.has(agent)) return
     const request = pending.get(agent)
-    if (request === undefined) return
+    if (request === undefined && !shouldAutoRefine(agent, turn)) return
     pending.delete(agent)
     inFlight.add(agent)
-    const result = await runRefinement(ctx, store, commandConfig, agent, request, signal)
-    inFlight.delete(agent)
+    const result = await runRefinement(ctx, store, commandConfig, agent, request ?? { scope: 'local' }, signal, request === undefined)
+      .finally(() => { inFlight.delete(agent) })
+    if (request === undefined) {
+      if (result.kind === 'error' && !signal.aborted) ctx.logger.warn('Prime automatic refinement skipped: ' + (result.text ?? 'unknown error'))
+      return
+    }
     signal.throwIfAborted()
     resumedAfterRefine.add(agent)
     const text = result.kind === 'success'

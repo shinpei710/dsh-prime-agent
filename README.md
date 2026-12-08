@@ -63,12 +63,12 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 
 ## 安装与启用
 
-版本 0.8.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
+版本 0.9.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
 
 ```sh
 npm ci
 npm pack
-dsh plugin --profile web add ./dsh-prime-agent-0.8.0.tgz
+dsh plugin --profile web add ./dsh-prime-agent-0.9.0.tgz
 dsh --profile web --dump-config
 ```
 
@@ -223,6 +223,23 @@ try {
 
 Prime preset 的 `agents.spawn` 和 `agents.fork` 通过 DSH 启动子 Agent，返回 `{ kind: 'activation', name }`。保存该名称，并将它作为 `agent` 参数传给 `agents.send` 或 `agents.interrupt`。`agents.list` 显示可继续的子 Agent，DSH 会向父 Agent 投递子任务的完成通知。
 
+```ts
+const batch = await agents.spawn_many({
+  max_concurrency: 2,
+  specs: [
+    { name: 'docs', prompt: '核对配置文档，返回差异和文件路径' },
+    { name: 'tests', prompt: '检查现有测试，返回覆盖缺口和文件路径' },
+  ],
+})
+const targets = batch.flatMap(item => item.activation ? [item.activation] : [])
+const results = targets.length === 0 ? [] : await agents.collect({ targets, wait_any: true, timeout_ms: 5000 })
+results
+```
+
+`spawn_many` 在启动前验证整批参数，最多接收 32 项，`max_concurrency` 为 1–8，默认 8。返回值按输入顺序给出 `started`、`failed` 或 `skipped`。出现启动失败后停止领取新任务，保留已启动的句柄。
+
+`collect` 接受直接子 Agent 的名称、Session ID 或启动句柄。省略 `targets` 或传空数组会选择全部直接子 Agent。默认立即返回快照。设置正数 `timeout_ms` 后等待全部选中项，`wait_any: true` 则在任一选中项结束后返回。超时返回当时的状态。结束结果包含 `stop_reason` 和结束输出 `output`。重启后可从父会话已记录的 DSH 结束通知恢复 `stop_reason` 和 `notice`，缺少结束记录且无活动会话时返回 `unavailable`。
+
 后台 shell 和 `terminal_send` 返回 Job ID。通过 `jobs.output`、`jobs.list`、`jobs.kill` 管理这些任务。大材料和大结果可以通过共享工作区文件交接，消息里附摘要与路径。
 
 `agents.wait({ timeout_ms })` 等待 DSH 收到待处理消息。等待返回后结束当前 cell，DSH 会在下一步交付消息。完成本轮时，可以在 cell 最后调用 `await tools.end_turn({})`，DSH 会保存工具结果并结束该轮。Realm 中已有变量在下一轮可继续使用。
@@ -248,7 +265,9 @@ npm run prompt:dump -- --stdout  # 明确需要直接打印时使用
 
 Prime 注册一个随包 `refine` Skill provider。Host 保留唯一 Skill registry，Prime preset 在 Agent scope 内挂载 `dsh-tool-skill` catalog/loader 与 filesystem provider，使首个模型请求获得合并目录并可通过 `tools.skill({ name: 'refine' })` 加载说明。Realm 随后使用预加载、按 cell lease 的 `refine.status()` / `refine.run(instructions?, options?)` 客户端；它不是 DSH tool，不进入 `tools.*` 或生成 SDK，也不产生伪造的 tool dispatch 记录。`run` 只安排一次 turn-stopping refinement，并立即返回；停止边界运行有界 planner/store，再通过 `agent.steer(...)` 把结果交回 Agent。
 
-人类仍可直接使用 `/refine [--local|--global] [instructions]`；该命令在 Agent idle maintenance 阶段运行同一个 planner/store。命令开始时写入标准 `command/run`，结束时以同一 `commandId` 写入 `command/done`；Web 与 TUI 可据此在聊天列表插入一条运行中的命令行，并在完成后原地更新。`/refine rollback <transaction-id> [--global]` 保留冲突安全 rollback。自动 interval/compaction refine 与效果观察仍未启用，因此模型主动 Skill、人类 command、Host auto-refine 是三个独立入口。
+人类仍可直接使用 `/refine [--local|--global] [instructions]`。该命令在 Agent idle maintenance 阶段运行同一个 planner/store。命令开始时写入标准 `command/run`，结束时以同一 `commandId` 写入 `command/done`，Web 与 TUI 据此更新运行中的命令。`/refine rollback <transaction-id> [--global]` 保留冲突安全 rollback。
+
+自动 refine 默认关闭。要启用，在 Prime preset 的 `prime-agent` 条目配置 `autoRefine: { enabled: true }`。主会话累计 8 轮或成功压缩后，到本轮收尾时运行一次独立的无工具模型审核，默认两次检查至少间隔 10 分钟。审核通过才生成提案，自动修改限于新增或更新当前会话的 `memory`。有等待处理的输入会让出自动检查，已安排的 `refine.run()` 优先执行。
 
 条目类型包括 `prompt`、`memory`、`skill` 与 `subagent`。skill/subagent 只能引用真实可见的工具；它们记录路由，不会创建能力或扩大权限。
 
@@ -261,6 +280,7 @@ Prime 注册一个随包 `refine` Skill provider。Host 保留唯一 Skill regis
 | `allowGlobalRefinement` | `false` | 允许显式请求 global refinement |
 | `refinementMaxTokens` | `4096` | `/refine` 独立模型请求的最大输出 token |
 | `refinementMaxConversationChars` | `80000` | `/refine` 发送的有界、纯文本会话尾部字符数 |
+| `autoRefine` | `{ enabled: false, everyTurns: 8, onCompaction: true, cooldownMs: 600000 }` | 控制主会话的自动审核间隔、压缩触发和冷却时间 |
 | `requireOrchestrationTools` | `true` | 要求 Agent catalog 具备 Subagent admission（`subagent`/`subagent_fork`）与 `agents`/`jobs` 控制（`list_agents`、`send_message`、`interrupt_agent`、`job_output`、`job_list`、`job_kill`） |
 | `visibleOutputBudgetTokens` | `3000` | 提示中的 estimated-token 预算；与 preset 的 `maxInlineTokens` 一致。当前文本估算约 12000 字符，不是字节上限 |
 | `continual` | 有界默认值 | 学习条目、事务、状态与 prompt 限制 |

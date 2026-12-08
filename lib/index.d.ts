@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import type { JsonValue } from '@deepseek-ai/dsh-util-values';
 import './message-source.js';
+import { type AutoRefineConfig } from './continual/auto.js';
 import type { HarnessLimits } from './continual/types.js';
 import { type LlmBindingLimits } from './llm/binding.js';
 import type { ReplPresentation } from './realm/protocol.js';
@@ -14,6 +15,7 @@ export interface Config {
     allowGlobalRefinement?: boolean;
     refinementMaxTokens?: number;
     refinementMaxConversationChars?: number;
+    autoRefine?: Partial<AutoRefineConfig>;
     requireOrchestrationTools?: boolean;
     visibleOutputBudgetTokens?: number;
     continual?: Partial<HarnessLimits>;

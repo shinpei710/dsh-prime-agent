@@ -125,7 +125,7 @@ function scriptedProvider(name: string, started: string[], local = true): Subage
 
 describe('continuable orchestration through the model-facing repl', () => {
   /** Boot the shipped continuable composition: real child materialization and the agents/jobs aliases. */
-  async function bootContinuable(started: string[]): Promise<Agent> {
+  async function bootContinuable(started: string[], batchProvider?: SubagentProvider): Promise<Agent> {
     root = await mkdtemp(join(tmpdir(), 'dsh-continuable-orchestration-'))
     context = new Context()
     await context.plugin(SystemPrompt)
@@ -145,8 +145,9 @@ describe('continuable orchestration through the model-facing repl', () => {
     context.subagents.registerProvider(scriptedProvider('scripted', started))
     context.subagents.registerProvider(scriptedProvider('scripted-fork', started))
     context.subagents.registerProvider(scriptedProvider('scripted-external', started, false))
+    if (batchProvider !== undefined) context.subagents.registerProvider(batchProvider)
     await context.plugin(ToolSubagent, {
-      provider: 'scripted', toolName: 'subagent', maxDepth: 'provider-managed',
+      provider: batchProvider?.name ?? 'scripted', toolName: 'subagent', maxDepth: 'provider-managed',
     })
     await context.plugin(ToolSubagent, {
       provider: 'scripted-fork', toolName: 'subagent_fork', maxDepth: 'provider-managed',
@@ -165,7 +166,7 @@ describe('continuable orchestration through the model-facing repl', () => {
 
     const surface = await completes(agent, `({ agents: Object.keys(agents).sort(), jobs: Object.keys(jobs).sort() })`)
     expect(surface.result).toEqual({
-      agents: ['fork', 'interrupt', 'list', 'query', 'queryMany', 'send', 'spawn', 'wait'],
+      agents: ['collect', 'fork', 'interrupt', 'list', 'query', 'queryMany', 'send', 'spawn', 'spawn_many', 'wait'],
       jobs: ['kill', 'list', 'output'],
     })
   }, 30_000)
@@ -194,6 +195,103 @@ describe('continuable orchestration through the model-facing repl', () => {
       { kind: 'activation', name: 'first' },
       { kind: 'activation', name: 'second' },
     ])
+  }, 30_000)
+
+  it('preflights a whole batch and returns admitted handles on partial failure', async () => {
+    const started: Array<string | undefined> = []
+    const bothStarted = Promise.withResolvers<void>()
+    const agent = await bootContinuable([], {
+      name: 'test-batch',
+      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
+      async start({ label }) {
+        started.push(label)
+        if (started.length === 2) bothStarted.resolve()
+        await bothStarted.promise
+        if (label === 'bad') throw new Error('scripted admission error')
+        return {
+          id: SessionId('batch-' + label), localAgent: undefined,
+          result: Promise.resolve({ output: [{ type: 'text', text: 'done ' + label }], stopReason: 'completed' }),
+          dispose: async () => {},
+        }
+      },
+    })
+
+    const invalid = await completes(agent, `
+      try {
+        await agents.spawn_many({ specs: [{ name: 'valid', prompt: 'a' }, { name: 'lead', prompt: 'b' }] })
+      } catch (error) { console.log(error.message) }
+    `)
+    expect(invalid.logs.join(' ')).toContain('Invalid subagent name')
+    expect(started).toEqual([])
+
+    const admitted = await completes(agent, `
+      ({ rows: await agents.spawn_many({
+        max_concurrency: 2,
+        specs: [{ name: 'bad', prompt: 'a' }, { name: 'good', prompt: 'b' }, { name: 'queued', prompt: 'c' }]
+      }) })
+    `)
+    expect(started.sort()).toEqual(['bad', 'good'])
+    expect(admitted.result).toMatchObject({ rows: [
+      { name: 'bad', status: 'failed', error: expect.stringContaining('scripted admission error') },
+      { name: 'good', status: 'started', activation: { kind: 'activation', name: 'good' } },
+      { name: 'queued', status: 'skipped' },
+    ] })
+    const settled = await completes(agent, "({ rows: await agents.collect({ targets: 'good', timeout_ms: 1000 }) })")
+    expect(settled.result).toMatchObject({ rows: [{ name: 'good', status: 'settled', stop_reason: 'completed', output: 'done good' }] })
+  }, 30_000)
+
+  it('waits for selected children, preserves selection order, and returns running snapshots', async () => {
+    const runs = new Map<string, (value: SubagentResult) => void>()
+    const agent = await bootContinuable([], {
+      name: 'test-collect',
+      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
+      async start({ label }) {
+        const outcome = Promise.withResolvers<SubagentResult>()
+        runs.set(label!, outcome.resolve)
+        return {
+          id: SessionId('collect-' + label), localAgent: undefined, result: outcome.promise,
+          dispose: async () => { outcome.resolve({ output: [], stopReason: 'aborted' }) },
+        }
+      },
+    })
+    const admitted = await completes(agent, `
+      const batch = await agents.spawn_many({ specs: ['alpha','beta','unrelated'].map(name => ({ name, prompt: name })) })
+      const result = { rows: batch }
+      result
+    `)
+    expect(admitted.result).toMatchObject({ rows: [{ status: 'started' }, { status: 'started' }, { status: 'started' }] })
+
+    const finish = (name: string, stopReason: SubagentResult['stopReason']) => {
+      runs.get(name)!({ output: [{ type: 'text', text: name + ' report' }], stopReason })
+    }
+    finish('unrelated', 'completed')
+    const waiting = await completes(agent, `
+      ({ rows: await agents.collect({ targets: [batch[1].activation, 'alpha'], wait_any: true, timeout_ms: 30 }) })
+    `)
+    expect(waiting.result).toMatchObject({ rows: [
+      { name: 'beta', status: 'running' }, { name: 'alpha', status: 'running' },
+    ] })
+
+    const collected = completes(agent, `
+      ({ rows: await agents.collect({ targets: [batch[1].activation, 'alpha'], wait_any: true, timeout_ms: 1000 }) })
+    `)
+    finish('beta', 'error')
+    expect((await collected).result).toMatchObject({ rows: [
+      { name: 'beta', status: 'settled', stop_reason: 'error', output: 'beta report' },
+      { name: 'alpha', status: 'running' },
+    ] })
+
+    const all = completes(agent, "({ rows: await agents.collect({ targets: ['alpha','beta'], timeout_ms: 1000 }) })")
+    finish('alpha', 'completed')
+    expect((await all).result).toMatchObject({ rows: [
+      { name: 'alpha', status: 'settled', stop_reason: 'completed', output: 'alpha report' },
+      { name: 'beta', status: 'settled', stop_reason: 'error' },
+    ] })
+    const outsider = await ownerAgent('outside-collect-parent')
+    const forbidden = await completes(outsider, `try {
+      await agents.collect({ targets: 'collect-alpha' })
+    } catch (error) { console.log(error.message) }`)
+    expect(forbidden.logs.join(' ')).toContain('Unknown direct child')
   }, 30_000)
 
   it('admits a continuable child, keeps its handle live, and manages it through the aliases', async () => {
