@@ -1,6 +1,6 @@
 import { deriveEventMessage, isAppendSurfaceEvent, SessionSeq, type Session } from '@deepseek-ai/dsh-session'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
 
 /** Project recorded content without exposing provider replay state or private reasoning. */
 function visibleContent(blocks: readonly ContentBlock[]): unknown[] {

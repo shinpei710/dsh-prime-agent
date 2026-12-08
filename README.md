@@ -38,7 +38,7 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 - Prime 不封装搜索 provider：`tools.grep` 仍调用 DSH 正式 `grep`。提示词组装按工具名复制 schema；Prime 的 `pwsh` 副本移除与外层 TypeScript 正斜杠规则冲突的 native path 句子，各工具 description 只追加自身缺失的关键约束；`grep` 说明普通文本使用字符串，正则语法使用无 flags literal 的 `.source`（例如 `pattern: /stream\(options\)/.source`），并要求 parse error 后修正再重试。生成 SDK 与 Realm interface 都保持 DSH canonical `pattern: string`，不扩展公开类型，也不修改 catalog 中共享定义；Host binding seam 只接收 lossless JSON。
 - Prime 额外注册本地组合能力 `tools.apply_patch({ patch })`：对齐 OpenAI Codex `apply_patch` 的 marker/heredoc parser、顺序 hunk、EOF/纯追加和 exact → rstrip → trim → Unicode 归一化匹配语义，并一次预检同文件多 hunk 或多文件 Add/Update；Add 与 Codex 一样允许覆盖已有目标。相对或绝对目标路径原样交给 Agent catalog 中正式的 DSH `read`/`write` nested calls，路径解析与授权、sandbox、approval、observation、日志、取消和单文件原子发布仍由 DSH 拥有。每个 REPL nested call 按官方 `tool/ptc-dispatch-start` / `tool/ptc-dispatch` 协议记录，因此官方 Web 与兼容 TUI 都能递归显示；`apply_patch` 投影标准 `card: 'diff'`，失败结果走 generic error fallback。`edit` 继续用于一次精确的原位替换；`apply_patch` 负责相关的多 hunk/多文件变更，两者不互相替代。
 - Profile 显式安装的 DSH Host MCP client 把 server tools 注册进统一 catalog，repl 单元自动获得对应 `tools.*` 绑定；Prime 不复制 Python kernel-owned MCP runtime。
-- Prime preset 挂载 DSH 官方持久 Terminal：POSIX 使用 Bash，Windows 使用 PowerShell；`terminal_open`/`terminal_send`/`terminal_read`/`terminal_signal`/`terminal_close`/`terminal_list` 通过 `tools.*` 调用。同行安装的 `dsh-tool-monitor` 可对后台 `terminal_send` 产生的 `pty-send-*` Job 做逐行 JavaScript 正则订阅。
+- Prime preset 挂载 DSH 官方持久 Terminal：POSIX 使用 Bash，Windows 使用 PowerShell；`terminal_open`/`terminal_send`/`terminal_read`/`terminal_signal`/`terminal_close`/`terminal_list` 通过 `tools.*` 调用。后台 `terminal_send` 返回 Job ID，可通过 `jobs.output` 读取输出，通过 `jobs.kill` 中断。
 - Prime preset 不挂载 DSH Plan Mode。默认上下文管理改为可回取历史的工作窗口：旧消息退出窗口后保留目录，模型通过 `tools.history_search/history_read` 回查本 Session 的已记录内容，通过 `tools.notes_read/notes_write` 保存任务进度。不会调用模型生成历史摘要；DSH 继续拥有配对、持久化、计量和溢出恢复。非 Prime preset 不受影响。
 - `dsh-prime-agent/context-manager` 的压力阈值默认 0.8，Prime preset 为 `deepseek-official/deepseek-v4-flash` 保留 0.3，并在阈值前 16384 tokens 每个工作窗口至多注入一次 task-note checkpoint 提醒；插件默认关闭该提醒，显式设置 `checkpointReminderTokens` 才启用。普通压力处理保留约 16000 tokens 的最近尾部，并按工具配对边界调整。仍保留 base Host compactor 的 TUI 组合中，Prime 会以前置的 Agent-scope pressure pass 先替换窗口；成功后 Host listener 读取到已降压的 surface 并跳过，Prime 失败时才继续走继承的恢复链。模型可先保存笔记，再调用 `tools.new_context({})` 请求下一 step 切换；主动切换与溢出恢复使用 DSH 的最小安全尾部策略。`/compact` 也使用同一目录替换方式。preset 不注册 provider、不修改模型窗口容量。
 - 任务笔记与 `refine` 学习状态分开：笔记是最多 6000 字符的单份当前恢复快照，不是追加式流水账；位于 `DSH_HOME/prime-agent/context-notes/<Session id 的 SHA-256>.json`，带 revision 检查和 Host 写入的 `updatedAtSessionOffset` 新鲜度位置，重启后可读，child 有自己的笔记。旧文件读作未知新鲜度并在下一次成功写入时升级。该位置不证明笔记内容正确；后续用户纠正和外部变化仍须核验。历史接口不暴露请求头或私有推理；日志中的 spill locator 与图片附件仍是引用，回取依赖原有 artifact 的保留和访问能力，不能视为无限期保真存储。
@@ -63,13 +63,18 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 
 ## 安装与启用
 
+版本 0.7.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
+
 ```sh
-npm install
-npm run check:all
-dsh plugin --profile web add ./dsh-prime-agent https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz
+npm ci
+npm pack
+dsh plugin --profile web add ./dsh-prime-agent-0.7.0.tgz
+dsh --profile web --dump-config
 ```
 
-安装命令同时加入两个独立 bundle。`dsh-prime-agent` 插入 Host 侧的 `prime-code-runtime`，并通过 `@deepseek-ai/dsh-agent-preset` 声明 `prime` preset；它不写入用户 preset 目录，也不改变部署默认值或用户选择。`dsh-tool-monitor` 使用 DSH 公共 Jobs 接口注册 `job_monitor`，不替换 Host Jobs registry。Prime preset 在 Agent scope 内挂载自己的 `tool-jobs` controller、`tool-skill` loader、Goal command/tool、REPL、Terminal、compaction 与 Subagent 工具；registry 和执行 backend 仍由 Host 唯一实例提供。
+确认组合里有 `prime-code-runtime` 和 `preset-prime`，重启 DSH Web，然后新建会话并选 **Prime 模式**。Prime scope 使用 DSH 官方执行链路和工具审批，模型通过持久 `repl` 访问 REPL 内的工具、Agent 和 Jobs。
+
+独立的旧版 `dsh-tool-monitor` 依赖 DSH 0.1.x。升级时使用当前宿主的 `jobs.output`、`jobs.list` 和 `jobs.kill`；旧 monitor 的逐行订阅需要配套插件单独迁移。
 
 Host runtime 会监控启动它的直接父进程。Windows 父 shell 被强制终止或 macOS/POSIX 子进程被重新托管时,插件会释放整个 Cordis tree、Realm Worker 与该进程持有的 Realm leases,随后退出;根级 dispose 未在 5 秒内结算时强制非零退出。它面向前台 `dsh` 生命周期,不支持把宿主有意脱离父进程作为 daemon 运行。
 
@@ -82,10 +87,10 @@ npm pack
 $primePackage = Get-ChildItem -Filter 'dsh-prime-agent-*.tgz' |
   Sort-Object LastWriteTime -Descending |
   Select-Object -First 1 -ExpandProperty FullName
-dsh plugin --profile tui add $primePackage https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz
+dsh plugin --profile tui add $primePackage
 ```
 
-使用 `dsh --profile tui --dump-config` 核验组合结果中存在 `agent-preset-registry`、`preset-prime`、`prime-code-runtime`、`tool-monitor`、官方 `tool-subagent-control` 和 `tui`，然后运行 `dsh --profile tui` 并选择 `prime`。
+使用 `dsh --profile tui --dump-config` 核验组合结果中存在 `agent-preset-registry`、`preset-prime`、`prime-code-runtime`、官方 `tool-subagent-control` 和 `tui`，然后运行 `dsh --profile tui` 并选择 `prime`。
 
 ### Headless 运行
 
@@ -216,9 +221,9 @@ try {
 
 `todo_write` 只用于需要用户可见状态跟踪的长流程或真实并行工作；普通单回合编辑、构建、测试与安装留在 live notebook 中，不创建任务列表。使用任务列表时只在有意义的阶段边界更新，并合并同一阶段内发现的状态变化。
 
-Prime preset 的 `subagent` 与 `subagent_fork` 默认创建 continuable child：调用在 child inbox 接受任务后返回持久 child id，父 Agent 随即继续。后续使用 `list_agents` 观察、`send_message` 投递新 turn、`interrupt_agent` 中断当前 turn；child 通过 `report` 主动回传选定结论。continuable child 不产生 Job result，详细过程保存在 child Session。
+Prime preset 的 `agents.spawn` 和 `agents.fork` 通过 DSH 启动子 Agent，返回 `{ kind: 'activation', name }`。保存该名称，并将它作为 `agent` 参数传给 `agents.send` 或 `agents.interrupt`。`agents.list` 显示可继续的子 Agent，DSH 会向父 Agent 投递子任务的完成通知。
 
-Jobs 是独立的后台任务生命周期。后台 shell、后台 `terminal_send` 或 one-shot background provider 返回 Job id，使用 `job_output`、`job_list`、`job_kill` 管理，不能与 continuable child id 混用。`job_monitor` 接受现有流式 Job id 和 JavaScript 正则；监控 Terminal 时传入后台 `terminal_send` 返回的 `pty-send-*`，它订阅该次发送操作的输出，而不是整个 Terminal session。独立输入继续调用官方 `terminal_send(sessionId, text)`。大材料和大结果通过共享工作区文件交接，prompt/report 只携带任务、摘要与路径。
+后台 shell 和 `terminal_send` 返回 Job ID。通过 `jobs.output`、`jobs.list`、`jobs.kill` 管理这些任务。大材料和大结果可以通过共享工作区文件交接，消息里附摘要与路径。
 
 ## Prompt dump 脚本
 
@@ -268,7 +273,7 @@ Prime 注册一个随包 `refine` Skill provider。Host 保留唯一 Skill regis
 
 ## 开发
 
-开发、类型检查和测试统一解析 `package-lock.json` 锁定的 npm 发布包；同级 `../deepseek-harness` checkout 仅用于审阅上游 diff 与 preset 快照，不参与模块解析。宿主提供的 DSH peer range 限制在兼容的 `0.1.x` 系列并标记为 optional，避免重复安装宿主服务；`@deepseek-ai/dsh-ptc-runtime` 是例外，由 Prime 包作为生产依赖直接交付，repl bridge 与 Realm seam 复用其官方 run/binding 类型契约（官方运行时本体仍由宿主提供）。
+开发、类型检查和测试统一解析 `package-lock.json` 锁定的 npm 发布包；同级 `../deepseek-harness` checkout 仅用于审阅上游 diff 与 preset 快照，不参与模块解析。宿主提供的 DSH peer 依赖锁定在 `0.2.2-rc.5` 并标记为 optional，避免重复安装宿主服务；`@deepseek-ai/dsh-ptc-runtime` 是例外，由 Prime 包作为生产依赖直接交付，repl bridge 与 Realm seam 复用其官方 run/binding 类型契约（官方运行时本体仍由宿主提供）。
 
 ```sh
 npm run typecheck

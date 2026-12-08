@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 /**
  * End-to-end acceptance for large tool output over the sole model-visible
  * `repl` transport: the Prime persistent realm composed with the harness
@@ -219,7 +220,7 @@ async function bootPrime(options: BootOptions): Promise<Booted> {
 
 async function runRepl(agent: Agent, code: string): Promise<ToolExecutionResult> {
   if (ctx === undefined) throw new Error('test context was not created')
-  return await ctx.tools.execute({
+  return await callTool(ctx, {
     callId: ToolCallId(`prime-large-output-${++callNumber}`),
     name: 'repl',
     arguments: { code },

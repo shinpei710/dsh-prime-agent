@@ -38,9 +38,6 @@ DSH profile
 │  │     ├─ Realm identity ← 可信 exec.agent.id（Agent scope 解析）
 │  │     └─ Realm pool ──→ persistent Worker
 │  └─ 官方 tool-subagent-control（send_message / steer 最近 step）
-├─ dsh-tool-monitor/cordis.patch.yml（同行安装的独立 bundle）
-│  └─ job_monitor（基于 Host 公共 Jobs readAt/events 的流式正则订阅）
-│
 └─ Prime Agent scope
    ├─ presets/prime.patch.yml（声明式 agent-preset 组合）
    │  └─ owner-isolated Terminal registry + Bash/Pwsh backend + terminal tools
@@ -54,7 +51,7 @@ DSH profile
 
 包有两个运行入口：
 
-- `dsh-prime-agent`：Agent scope 内的 `repl` 工具注册、Realm 身份解析、control-plane policy、continual learning 与 prompt assembly（模型 catalog 只保留 `repl`）。
+- `dsh-prime-agent`：Agent scope 内的 `repl` 工具注册、Realm 身份解析、control-plane policy、continual learning 与 Agent scope 内的工具执行器。工具执行器只向模型声明 `repl`，cell 内的工具调用继承同一模型步的工具授权。
 - `dsh-prime-agent/runtime`：host scope 内的 `primeRealmRuntime` 服务、Realm pool、按 Realm 的进程 lease 与父进程生命周期监控；官方 `code-runtime` row 完全不动。
 
 ## 安装与 preset
@@ -63,7 +60,7 @@ DSH profile
 
 相邻 Agent 之间的消息投递复用 Host 的 `tool-subagent-control`。每条已接受消息都走 `Agent.steer()`；运行中的目标在最近 step 边界消费，空闲目标开启新一轮。本包不替换或复制该能力。
 
-Prime preset 在独立 `terminals` realm 中装配官方 `dsh-terminal` registry、平台选择的 `dsh-terminal-bash` adapter 和 `dsh-tool-terminal`。Terminal session 按调用 Agent 隔离；backend 继续消费 Host sandbox policy 与 subprocess implementation。`job_monitor` 使用公共 Jobs 游标和事件订阅单个流式 `pty-send-*` Job；独立输入始终走官方 `terminal_send`。
+Prime preset 在独立 `terminals` realm 中装配官方 `dsh-terminal` registry、平台选择的 `dsh-terminal-bash` adapter 和 `dsh-tool-terminal`。Terminal session 按调用 Agent 隔离；backend 继续消费 Host sandbox policy 与 subprocess implementation。后台 `terminal_send` 产生的 `pty-send-*` Job 由 Host Jobs 管理，Prime 通过 `jobs.output` 和 `jobs.kill` 读取和中断。
 
 默认 preset、用户选择和其他 preset 不会改变。选择 `prime` 的新 Agent 才挂载这份声明；子 Agent 可按 Host 的 preset 选择与继承规则使用它。
 
@@ -80,7 +77,7 @@ Prime Agent scope 的模型 catalog 只含一个执行工具 `repl`。Prompt ass
 - 固定 Agent 文案只教授唯一 `repl` 路由、cell 内预加载命名空间、declaration/JSDoc 的权威性、不可使用 `import`/`require`、code mode 的经济学（只有 completion 与 `console.log` 进入对话、每 cell 3000 estimated tokens 的事前显示预算、先归约再显示、额外往返比额外输出更贵）、persistent TypeScript、把结果绑定到命名变量并跨 cell 复用、typed `ToolOutputMap` 的同 cell 串联与正确恢复动作。
 - 必须跨 Worker 或 host 重启保存的进度写入工作区文件。
 
-开发脚本 `scripts/dump-prime-prompt.mjs` 从空 root 应用已安装的 DSH base patch、同行 Monitor patch、本包 host patch 和随包 Prime preset，并通过一个隔离临时 `DSH_HOME` 创建真实 Agent scope 后调用 `assembleContextFor`。它把 `renderPrompt`、`renderContextSections`/`joinContextSections` 和 assembly tool schemas 渲染为分节纯文本，不调用模型。默认结果写到当前目录的 `prompt-dumps/prime-prompt.txt` 且 stdout 只返回路径，避免诊断本身制造超大终端工具块；`--stdout` 是显式 opt-in，`prompt-dumps/` 不进入版本控制。脚本移除只服务于开发热更新且要求特殊 Node 启动 flag 的 HMR row，不改变任何 prompt/tool contribution。
+开发脚本 `scripts/dump-prime-prompt.mjs` 从空 root 应用已安装的 DSH base patch、本包 host patch 和随包 Prime preset，并在隔离的临时 `DSH_HOME` 中启动真实 Agent。脚本在 `llm/stream` 捕获请求，将 system、messages 和 tool schemas 渲染为纯文本。默认结果写到当前目录的 `prompt-dumps/prime-prompt.txt` 且 stdout 只返回路径，避免诊断本身制造超大终端工具块；`--stdout` 是显式 opt-in，`prompt-dumps/` 不进入版本控制。脚本移除只服务于开发热更新且要求特殊 Node 启动 flag 的 HMR row，不改变任何 prompt/tool contribution。
 
 Prime 不增加搜索 provider。源码发现仍调用 DSH 原生 `grep`；prompt assembly 按工具名复制 schema，先从 Prime 的 `pwsh` 副本移除与外层 TypeScript 正斜杠规则冲突的 native Windows path 句子，再在 `bash`、`edit`、`glob`、`grep`、`pwsh`、`read`、`subagent`、`subagent_fork`、`web_search`、`write` 的 description 后追加 schema 尚未表达的使用约束，并为 `todo_write` 替换仅模型可见的 description；这些变换不修改 catalog 中共享定义。`read`、`grep`、`bash`/`pwsh`、`web_search` 各带一句归约提示（长文件先 grep 再范围 read 并只显示切片；`matches` 超过一屏先分组或计数；`stdout.text` 只显示需要的行；`sources` 只显示要用的标题与 URL）；`subagent`/`subagent_fork` 说明 prompt 应含目标、报告格式、路径与边界，并要求 child 以几百字的结论、计数、路径回报，大材料写文件。`edit` 说明首次修改和 stale retry 前读取当前文件，`write` 说明只用于创建或完整替换并优先用 `edit` 做局部变更；`glob` 明确递归文件搜索不能枚举目录，`pwsh` 的 canonical native path 句子必须在 Prime 副本中严格匹配一次并移除，工具 JSDoc 只说明重引号命令先单独绑定并按内容选择 `String.raw` 或小字符串片段，多阶段工作拆成顺序调用；`todo_write` 删除逐项即时刷新的高频契约，只用于需要用户可见跟踪的长流程或真实并行工作，并把更新收敛到有意义的阶段边界；`grep` 明确字符串参数仍按正则解释，普通代码搜索优先省略标点，确需正则标点时使用无 flags literal 的 `.source`，使模型只写一层正则转义且继续向 canonical `grep.pattern: string` 传参。多个代码片段应在同一 cell 内并行运行独立的小型 `grep`，而不是拼成大型正则，并在 parse error 后显式简化或拆分。生成 SDK 和 Realm interface 都保持 DSH canonical `grep.pattern: string`，不改写 `ToolArgsMap`，也不在 Worker 中投影非 JSON 参数；DSH schema、授权、执行与日志路径不变。
 
@@ -88,7 +85,7 @@ MCP 同样不进入 Realm runtime。profile 显式安装 DSH Host MCP client 后
 
 ### 本地 `apply_patch` 组合能力
 
-`dsh-prime-agent` 在 Agent scope 注册 `apply_patch`，因此它会进入 Realm 自动生成的 `tools.*` SDK，但外层 prompt assembly 仍只暴露 `repl`。该工具不是新的文件系统 provider：parser 与 planner 在本地纯计算层对齐 Codex patch grammar 与默认 `NormalizeToLf` 文件更新算法；支持 marker 周边空白、heredoc wrapper、Environment ID、重复路径的顺序规划、EOF 和纯追加，并按 exact、忽略行尾空白、忽略首尾空白、Unicode 标点/空格归一化的顺序选择首个匹配。parser 只额外拒绝 NUL 路径；相对路径、绝对路径及包含 `..` 的路径均原样交给当前 Agent catalog 中正式的 DSH `read` / `write`，由 owning Session 的文件能力解析并授权。模型可见 description 还要求 patch 内容含 backtick、`${...}` 或反斜杠时不要直接嵌入 template literal，而应改用 exact `edit`、拆分 patch 或安全构造字符串。nested dispatch 通过 `ctx.tools.execute(...)` 转发 owning Agent、parent token、root call id 与取消信号，DSH 继续拥有 Session cwd、sandbox、approval、observation、日志和单文件原子发布。
+`dsh-prime-agent` 在 Agent scope 注册 `apply_patch`，因此它会进入 Realm 自动生成的 `tools.*` SDK，但外层 prompt assembly 仍只暴露 `repl`。该工具不是新的文件系统 provider：parser 与 planner 在本地纯计算层对齐 Codex patch grammar 与默认 `NormalizeToLf` 文件更新算法；支持 marker 周边空白、heredoc wrapper、Environment ID、重复路径的顺序规划、EOF 和纯追加，并按 exact、忽略行尾空白、忽略首尾空白、Unicode 标点/空格归一化的顺序选择首个匹配。parser 只额外拒绝 NUL 路径；相对路径、绝对路径及包含 `..` 的路径均原样交给当前 Agent catalog 中正式的 DSH `read` / `write`，由 owning Session 的文件能力解析并授权。模型可见 description 还要求 patch 内容含 backtick、`${...}` 或反斜杠时不要直接嵌入 template literal，而应改用 exact `edit`、拆分 patch 或安全构造字符串。nested dispatch 通过 DSH 的 `ToolExecutionPipeline` 转发 owning Agent、parent token、root call id、当前工具授权与取消信号，DSH 继续拥有 Session cwd、sandbox、approval、observation、日志和单文件原子发布。
 
 当前组合层支持 `*** Add File` 与 `*** Update File`，且 Add 与 Codex 一样可覆盖已有文件；Delete/Move 在 planning 阶段明确失败。所有目标先完整读取并完成 Codex 风格 hunk 定位，之后才发生第一次 write，因此 parse、路径、读取或 planning 失败没有文件副作用。正式 `read` 的 canonical 行 DTO 不携带原始换行 metadata，executor 会把快照规范化为 LF；更新后的非空文件按 Codex 默认模式补齐末尾 LF。
 
@@ -204,8 +201,8 @@ idle Worker 不阻止 host 退出，并在 `maxIdleMs` 后回收。一次 hard k
 
 Prime preset 复用 DSH 的 continuable Subagent 架构：
 
-- `subagent` 与 `subagent_fork` 配置为 `backgroundMode: continuable`。省略 `run_in_background` 或传 `true` 时，在 child inbox 接受初始消息后立即返回持久 child id，不等待该轮完成。
-- `list_agents` 列出可继续的直接 child 或后代；`ready` 表示只存在于持久存储、可恢复，不表示有结果待收集。
+- `subagent` 与 `subagent_fork` 启动 DSH activation 并返回子 Agent 名称。父 Agent 可继续处理独立工作。
+- `list_agents` 按名称列出可继续的子 Agent。`inactive` 表示当前没有活动轮次。
 - `send_message` 给直接 child 排入一个后续 FIFO turn；child 不驻留时由 DSH 从 Session persistence 冷恢复。
 - `interrupt_agent` 只中断目标当前 turn，保留排队消息、child 身份和已发布后代。
 - child 的 `report` 只投递给直接 parent。官方 `next-step` 调度让运行中的 parent 在最近 step 消费，并唤醒空闲 parent；report 不结束 child turn。
@@ -213,7 +210,7 @@ Prime preset 复用 DSH 的 continuable Subagent 架构：
 
 continuable child 没有 Job result promise：其详细过程保存在 child Session，选定结论通过 report 返回。当前没有 child delete，也没有把 child transcript 作为单个结果 collect 的工具。
 
-Jobs 是另一条生命周期：后台 shell 和使用 one-shot background provider 的工作返回 Job id，并由 `job_output`、`job_list`、`job_kill` 管理。Job 与 continuable child id 不可互换。
+Jobs 是另一条生命周期：后台 shell 和后台终端操作返回 Job ID，并由 `job_output`、`job_list`、`job_kill` 管理。Job 与 continuable child id 不可互换。
 
 慢任务和独立任务采用非阻塞控制循环：先由 managed Job 或 continuable child 接受工作，保存 id 或输出位置，再继续不依赖结果的父任务；没有独立工作时结束当前 turn，等待 report、settlement notice 或后续调度。policy 禁止用 `sleep`/`setTimeout` 轮询或长阻塞 `await` 占住 cell/turn。直接面向用户的 root 在多回合、计划型或多 child 工作中按有意义里程碑汇报结果、阻塞和下一步；subagent child 不注入这条用户进度规则，仍通过 `report` 面向 parent。
 

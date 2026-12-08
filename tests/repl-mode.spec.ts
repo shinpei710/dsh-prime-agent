@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -187,7 +188,7 @@ describe('Prime REPL composition', () => {
     const { agent } = await bootPrime()
 
     for (const name of ['prime_refine', 'subagent', 'job_output', 'apply_patch']) {
-      const denied = await context!.tools.execute({
+      const denied = await callTool(context!, {
         callId: ToolCallId(`repl-mode-denied-${++callNumber}`),
         name,
         arguments: {},
@@ -201,7 +202,7 @@ describe('Prime REPL composition', () => {
     }
 
     // The one allowed direct call executes against the persistent realm.
-    const allowed = await context!.tools.execute({
+    const allowed = await callTool(context!, {
       callId: ToolCallId(`repl-mode-allowed-${++callNumber}`),
       name: 'repl',
       arguments: { code: '21 * 2' },

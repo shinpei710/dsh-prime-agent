@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 /**
  * Failure recovery acceptance through the real `repl` transport over the real
  * ToolRuntime and the real Prime runtime. Every assertion here is about what a
@@ -99,7 +100,7 @@ async function startHost(options: HostOptions = {}): Promise<Context> {
 
 async function call(agent: Agent, code: string): Promise<ToolExecutionResult> {
   if (ctx === undefined) throw new Error('test context was not created')
-  return await ctx.tools.execute({
+  return await callTool(ctx, {
     callId: ToolCallId(`prime-failure-${++callNumber}`),
     name: 'repl',
     arguments: { code },

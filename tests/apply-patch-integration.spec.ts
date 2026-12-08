@@ -1,3 +1,5 @@
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { callTool } from './fixtures/call-tool.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -26,6 +28,7 @@ async function harness(initial: Record<string, string>): Promise<Harness> {
   contexts.push(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolExecutor)
   const files = new Map(Object.entries(initial))
   const reads: ToolRunContext[] = []
   const writes: ToolRunContext[] = []
@@ -119,7 +122,7 @@ async function harness(initial: Record<string, string>): Promise<Harness> {
 }
 
 async function apply(h: Harness, patch: string) {
-  return await h.ctx.tools.execute({
+  return await callTool(h.ctx, {
     callId: ToolCallId('patch-root'),
     name: 'apply_patch',
     arguments: { patch },

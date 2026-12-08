@@ -55,12 +55,12 @@ describe.skipIf(process.env.DSH_RUN_MODEL_E2E !== '1' || !process.env.DEEPSEEK_A
     await ctx.plugin(SystemPrompt, {
       personaPrefix: 'You are testing persistent REPL bindings. Follow the user instructions exactly.',
     })
-    await ctx.plugin(ToolRuntime, { mode: 'ptc' })
+    await ctx.plugin(ToolRuntime)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(AgentLoop, { agents: [] })
     await ctx.plugin(LlmDeepSeek)
     await ctx.plugin(primeRuntime, { stateDirectory })
-    await ctx.plugin(primeAgent, { stateDirectory })
+    await ctx.plugin(primeAgent, { stateDirectory, requireOrchestrationTools: false })
 
     const agent = await ctx.agentLoop.create(SessionId('prime-real-model'), {
       provider: 'deepseek-official',

@@ -107,16 +107,16 @@ describe('LLM bindings through the real Prime Realm', () => {
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(AgentLoop, { agents: [] })
     await ctx.plugin(primeRuntime, { stateDirectory: root })
-    await ctx.plugin(primeAgent, {
-      stateDirectory: root,
-      requireOrchestrationTools: false,
-      llm: { maxConcurrency: 2 },
-    })
     const adapter = new QueryManyAdapter()
     ctx.llm.registerAdapter(['query-many-integration'], adapter)
     const agent = await ctx.agentLoop.create(SessionId('query-many-integration'), {
       provider: 'query-many-integration',
       model: 'model',
+    })
+    await agent.ctx.plugin(primeAgent, {
+      stateDirectory: root,
+      requireOrchestrationTools: false,
+      llm: { maxConcurrency: 2 },
     })
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Run the batch.' }], source: { kind: 'user' } }))

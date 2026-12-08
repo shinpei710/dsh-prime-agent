@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,7 +63,7 @@ function unwrapRepl(result: ToolExecutionResult): { logs: string[], result?: unk
 
 async function runRepl(agent: Agent, code: string): Promise<{ logs: string[], result?: unknown }> {
   if (ctx === undefined) throw new Error('test context was not created')
-  return unwrapRepl(await ctx.tools.execute({
+  return unwrapRepl(await callTool(ctx, {
     callId: ToolCallId(`prime-repl-${++callNumber}`),
     name: 'repl',
     arguments: { code },

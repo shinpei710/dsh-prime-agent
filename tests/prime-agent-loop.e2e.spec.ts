@@ -10,6 +10,7 @@ import { ToolCallId, createUserMessage, type GenerateOptions, type StreamChunk }
 import { installLlmReplay, type ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import LocalSpillStore from '@deepseek-ai/dsh-spill-local'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
 import * as primeAgent from '../src/index.js'
@@ -69,7 +70,7 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     const stateDirectory = join(root, 'state')
     const overrideFile = join(root, 'replay.override.json')
     const script: ReplayEntry[] = [
-      { kind: 'chunks', chunks: toolCallResponse('store-secret', 'const secret = 424242; "stored"') },
+      { kind: 'chunks', chunks: toolCallResponse('store-secret', 'if ("gated_probe" in tools) throw new Error("unadmitted binding"); const secret = 424242; "stored"') },
       { kind: 'chunks', chunks: textResponse('stored') },
       { kind: 'chunks', chunks: toolCallResponse('read-secret', 'secret') },
       { kind: 'chunks', chunks: textResponse('424242') },
@@ -85,7 +86,13 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     await ctx.plugin(SpillPolicy, { maxInlineTokens: 1024 })
     await ctx.plugin(AgentLoop, { agents: [] })
     await ctx.plugin(primeRuntime, { stateDirectory })
-    await ctx.plugin(primeAgent, { stateDirectory, requireOrchestrationTools: false })
+    ctx.tools.register(defineTool({
+      name: 'gated_probe',
+      description: 'Tool denied during model steps.',
+      parameters: {},
+      output: { schema: { type: 'string' }, render: () => [] },
+      execute: async () => 'unexpected',
+    }), { when: () => false })
     const requests: GenerateOptions[] = []
     ctx.on('llm/stream', (options, next) => {
       requests.push(options)
@@ -101,6 +108,7 @@ describe('Prime realm across deterministic agent-loop turns', () => {
       provider: 'prime-e2e',
       model: 'scripted',
     })
+    await agent.ctx.plugin(primeAgent, { stateDirectory, requireOrchestrationTools: false })
     await send(ctx, agent, 'Store the sentinel with repl.')
     await send(ctx, agent, 'Read the sentinel with repl.')
     await send(ctx, agent, 'Return the large report with repl.')
@@ -109,6 +117,7 @@ describe('Prime realm across deterministic agent-loop turns', () => {
     expect(requests).toHaveLength(6)
     for (const request of requests) {
       expect(request.tools?.map(tool => tool.name)).toEqual(['repl'])
+      expect(request.messages.filter(message => message.role === 'system').map(message => JSON.stringify(message.content)).join()).not.toContain('gated_probe')
     }
     const headers = agent.session.snapshotEvents().filter(event => event.type === 'request/header')
     expect(headers.length).toBeGreaterThan(0)

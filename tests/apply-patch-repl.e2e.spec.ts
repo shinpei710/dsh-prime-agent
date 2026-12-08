@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -131,7 +132,7 @@ describe('apply_patch through the Prime Realm', () => {
 -old
 +new
 *** End Patch`
-    const result = await ctx.tools.execute({
+    const result = await callTool(ctx, {
       callId: ToolCallId('prime-apply-patch-repl'),
       name: 'repl',
       arguments: { code: `await tools.apply_patch({ patch: ${JSON.stringify(patch)} })` },

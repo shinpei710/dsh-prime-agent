@@ -1,9 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { PtcBindingFunction, PtcBindingNamespace } from '@deepseek-ai/dsh-ptc-runtime'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { scopeTarget } from '@deepseek-ai/dsh-scope'
+import type { PtcDispatchLog } from '@deepseek-ai/dsh-tool-executor-ptc'
+import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
+import { snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
-  PtcDispatchLog,
   ToolExecutionInput,
   ToolExecutionResult,
   ToolRunContext,
@@ -81,6 +83,7 @@ async function dispatchLogContent(
 ): Promise<ToolExecutionResult['content']> {
   try {
     return await ctx.waterfall(
+      scopeTarget(ctx.tools, dispatch.agent),
       'tools/ptc-dispatch-log',
       dispatch,
       () => Promise.resolve(dispatch.content),
@@ -110,22 +113,26 @@ export function createReplBindings(
   const agent = exec.agent
   if (agent === undefined) throw new Error('repl requires an owning agent session')
   const queue = new ReplDispatchQueue()
+  const pipeline = new ToolExecutionPipeline(ctx)
   let dispatchNumber = 0
   let commitTail: Promise<void> = Promise.resolve()
 
   const binding = (toolName: string): PtcBindingFunction => async (argumentsValue: unknown): Promise<JsonValue> => {
     const subCallId = ToolCallId(String(exec.callId) + ':repl:' + String(++dispatchNumber))
     const rootCallId = exec.rootCallId ?? exec.callId
+    const loggedArguments = snapshotJsonValue(argumentsValue) as JsonValue | undefined
+    if (loggedArguments === undefined) throw new Error('Tool arguments must be a JSON value. Pass {} when a tool takes no arguments.')
     const input: ToolExecutionInput = {
       callId: subCallId,
       rootCallId,
       name: toolName,
-      arguments: argumentsValue,
+      arguments: loggedArguments,
       agent,
+      ...(exec.toolSet === undefined ? {} : { toolSet: exec.toolSet }),
       parent: exec.token,
       signal: exec.signal,
     }
-    const mode: DispatchMode = ctx.tools.executionMode(input).kind === 'parallel' ? 'parallel' : 'exclusive'
+    const mode: DispatchMode = pipeline.executionMode(input).kind === 'parallel' ? 'parallel' : 'exclusive'
     const previousCommit = commitTail
     let releaseCommit!: () => void
     commitTail = new Promise<void>(resolve => { releaseCommit = resolve })
@@ -136,9 +143,11 @@ export function createReplBindings(
           parentCallId: exec.callId,
           subCallId,
           name: toolName,
-          arguments: argumentsValue as JsonValue,
+          arguments: loggedArguments,
         })
-        return await ctx.tools.execute(input)
+        const prepared = await pipeline.prepare(input)
+        const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
+        return await pipeline.complete(prepared.exec, outcome)
       })
       await previousCommit
       const content = await dispatchLogContent(ctx, {
@@ -154,7 +163,7 @@ export function createReplBindings(
         parentCallId: exec.callId,
         subCallId,
         name: toolName,
-        arguments: argumentsValue as JsonValue,
+        arguments: loggedArguments,
         isError: result.isError,
         content,
       })
@@ -173,7 +182,7 @@ export function createReplBindings(
 
   const raw: Record<string, PtcBindingFunction> = Object.create(null) as Record<string, PtcBindingFunction>
   const available = new Set<string>()
-  for (const schema of ctx.tools.schemas(exec.agent)) {
+  for (const schema of ctx.tools.schemas(agent, exec.toolSet)) {
     if (schema.name === REPL_TOOL_NAME) continue
     available.add(schema.name)
     Object.defineProperty(raw, schema.name, { enumerable: true, value: binding(schema.name) })

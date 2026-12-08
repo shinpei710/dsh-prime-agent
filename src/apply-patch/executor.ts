@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { parsePatch } from './parser.js'
 import { planPatch } from './planner.js'
 import { PATCH_ERROR_CODES, PatchError, type ApplyPatchResult } from './types.js'
@@ -60,17 +61,21 @@ export async function executePatch(ctx: Context, args: { patch: string }, exec: 
     }
   }
 
+  const pipeline = new ToolExecutionPipeline(ctx)
   let dispatchNumber = 0
   const dispatch = async (name: 'read' | 'write', argumentsValue: unknown): Promise<ToolExecutionResult> => {
-    const result = await ctx.tools.execute({
+    const prepared = await pipeline.prepare({
       callId: ToolCallId(`${String(exec.callId)}:apply_patch:${++dispatchNumber}`),
       rootCallId: exec.rootCallId,
       name,
       arguments: argumentsValue,
       agent,
       parent: exec.token,
+      ...(exec.toolSet === undefined ? {} : { toolSet: exec.toolSet }),
       signal: exec.signal,
     })
+    const outcome = prepared.kind === 'dispatch' ? await pipeline.dispatch(prepared.exec) : prepared
+    const result = await pipeline.complete(prepared.exec, outcome)
     forwardNestedResult(exec, result)
     return result
   }

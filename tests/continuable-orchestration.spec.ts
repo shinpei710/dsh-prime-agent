@@ -1,3 +1,6 @@
+import FsLocal from '@deepseek-ai/dsh-fs-local'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import { callTool } from './fixtures/call-tool.js'
 /**
  * Continuable orchestration through the model-facing `repl` entry and the
  * cell-level `agents.*` / `jobs.*` aliases, over the real DSH subagent and job
@@ -13,18 +16,18 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import type { JobSpec } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import LlmRuntime, { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentProvider, SubagentResult } from '@deepseek-ai/dsh-subagent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
-import * as ToolListAgents from '@deepseek-ai/dsh-tool-subagent-control/list-agents'
 import * as ToolSubagent from '@deepseek-ai/dsh-tool-subagent'
 import * as ToolSubagentControl from '@deepseek-ai/dsh-tool-subagent-control'
 import { REPL_TOOL_NAME } from '../src/repl/bridge.js'
@@ -47,8 +50,9 @@ afterEach(async () => {
   callNumber = 0
 })
 
-function ownerAgent(idValue: string): Agent {
-  return context!.agentLoop.create(SessionId(idValue), {})
+async function ownerAgent(idValue: string): Promise<Agent> {
+  const sessionId = SessionId(idValue)
+  return (await context!.agents.create({ sessionId, meta: { cwd: root } })).agent
 }
 
 /** Query implementation needed by the official continuable-subagent catalog. */
@@ -64,7 +68,7 @@ class TestSessionQuery extends SessionQueryEngine {
 
 /** Run one cell through the sole model-facing entry and return its completion. */
 async function completes(agent: Agent, code: string): Promise<{ logs: string[], result?: unknown }> {
-  const execution = await context!.tools.execute({
+  const execution = await callTool(context!, {
     callId: ToolCallId(`continuable-orchestration-${++callNumber}`),
     name: REPL_TOOL_NAME,
     arguments: { code },
@@ -86,7 +90,7 @@ async function completes(agent: Agent, code: string): Promise<{ logs: string[], 
  * One scripted provider whose parallel-label foreground runs are gated behind
  * a barrier, so a test can prove the two spawns genuinely overlapped.
  */
-function scriptedProvider(name: string, started: string[]): SubagentProvider {
+function scriptedProvider(name: string, started: string[], local = true): SubagentProvider {
   let releaseParallel: () => void = () => {}
   const parallelBarrier = new Promise<void>((resolve) => { releaseParallel = resolve })
   return {
@@ -115,7 +119,7 @@ function scriptedProvider(name: string, started: string[]): SubagentProvider {
         dispose: () => Promise.resolve(),
       }
     },
-    async prepareContinuable() { return {} },
+    ...(local ? { async prepareContinuable() { return {} } } : {}),
   }
 }
 
@@ -131,6 +135,8 @@ describe('continuable orchestration through the model-facing repl', () => {
     await context.plugin(AgentRegistry)
     await context.plugin(SubagentRuntime)
     await context.plugin(SessionProjectionRegistry)
+    await context.plugin(FsLocal)
+    await context.plugin(WorkingDirectory)
     await context.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
     await context.plugin(AgentLoop, { agents: [] })
     await context.plugin(TestSessionQuery)
@@ -138,14 +144,17 @@ describe('continuable orchestration through the model-facing repl', () => {
     await context.plugin(ToolJobs, {})
     context.subagents.registerProvider(scriptedProvider('scripted', started))
     context.subagents.registerProvider(scriptedProvider('scripted-fork', started))
+    context.subagents.registerProvider(scriptedProvider('scripted-external', started, false))
     await context.plugin(ToolSubagent, {
-      provider: 'scripted', toolName: 'subagent', backgroundMode: 'continuable', maxDepth: 'provider-managed',
+      provider: 'scripted', toolName: 'subagent', maxDepth: 'provider-managed',
     })
     await context.plugin(ToolSubagent, {
-      provider: 'scripted-fork', toolName: 'subagent_fork', backgroundMode: 'continuable', maxDepth: 'provider-managed',
+      provider: 'scripted-fork', toolName: 'subagent_fork', maxDepth: 'provider-managed',
+    })
+    await context.plugin(ToolSubagent, {
+      provider: 'scripted-external', toolName: 'probe_delegate', maxDepth: 'provider-managed',
     })
     await context.plugin(ToolSubagentControl)
-    await context.plugin(ToolListAgents)
     await context.plugin(primeRuntime, { stateDirectory: join(root, 'state') })
     await context.plugin(primeAgent, { stateDirectory: join(root, 'state') })
     return ownerAgent('continuable-parent')
@@ -161,22 +170,21 @@ describe('continuable orchestration through the model-facing repl', () => {
     })
   }, 30_000)
 
-  it('starts independent foreground spawns concurrently through agents.spawn', async () => {
+  it('admits independent external activations concurrently from the REPL', async () => {
     const started: string[] = []
     const agent = await bootContinuable(started)
 
     const run = await completes(agent, `
-      const results = await Promise.all([
-        agents.spawn({ description: 'parallel-one', prompt: 'one', run_in_background: false }),
-        agents.spawn({ description: 'parallel-two', prompt: 'two', run_in_background: false }),
+      await Promise.all([
+        tools.probe_delegate({ name: 'first', description: 'parallel-one', prompt: 'one' }),
+        tools.probe_delegate({ name: 'second', description: 'parallel-two', prompt: 'two' }),
       ])
-      results.map(result => result.kind === 'foreground'
-        ? result.output.filter(block => block.type === 'text').map(block => block.text).join('')
-        : result.kind)
     `)
-    const rows = run.result as string[]
     expect(started.sort()).toEqual(['parallel-one', 'parallel-two'])
-    expect(rows).toEqual(['done parallel-one', 'done parallel-two'])
+    expect(run.result).toEqual([
+      { kind: 'activation', name: 'first' },
+      { kind: 'activation', name: 'second' },
+    ])
   }, 30_000)
 
   it('admits a continuable child, keeps its handle live, and manages it through the aliases', async () => {
@@ -185,150 +193,101 @@ describe('continuable orchestration through the model-facing repl', () => {
     // Admission returns a durable child id and the parent keeps working instead
     // of waiting for the child; the handle stays in the live namespace.
     const admitted = await completes(agent, `
-      const child = await agents.spawn({ description: 'background research', prompt: 'Find the answer' })
-      if (child.kind !== 'continuable') throw new Error('expected continuable child')
-      const childId = child.subagentId
+      const child = await agents.spawn({ name: 'researcher', description: 'background research', prompt: 'Find the answer' })
+      if (child.kind !== 'activation') throw new Error('expected activation')
+      const childName = child.name
       const progress = ['parent kept working']
-      const out = { child, childId, progress }
+      const out = { child, childName, progress }
       out
     `)
     expect(admitted.result).toMatchObject({
       progress: ['parent kept working'],
-      child: { kind: 'continuable', subagentId: expect.any(String) },
+      child: { kind: 'activation', name: 'researcher' },
     })
-    const admittedValue = admitted.result as { childId: string }
-    expect(admittedValue.childId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-/)
 
     // The next cell still sees the handle and drives the child through the
     // roster, follow-up, and interrupt aliases — never through a job tool.
     const managed = await completes(agent, `
       const roster = await agents.list({})
-      const sent = await agents.send({ agent_id: childId, message: 'summarize the findings' })
-      const stopped = await agents.interrupt({ agent_id: childId })
+      const sent = await agents.send({ agent: childName, message: 'summarize the findings' })
+      const stopped = await agents.interrupt({ agent: childName })
       const out = { roster, sent, stopped }
       out
     `)
     const managedValue = managed.result as {
-      roster: Array<{ id: string }>,
+      roster: Array<{ name: string }>,
       sent: { messageId: string },
       stopped: { accepted: boolean },
     }
-    expect(managedValue.roster.some(item => item.id === admittedValue.childId)).toBe(true)
+    expect(managedValue.roster.some(item => item.name === 'researcher')).toBe(true)
     expect(typeof managedValue.sent.messageId).toBe('string')
     expect(managedValue.stopped.accepted).toBe(true)
   }, 60_000)
 })
 
 describe('job ownership through the jobs aliases', () => {
-  /** Boot the one-shot job composition; each test owns its child behavior. */
-  async function bootJobs(idValue: string, start: SubagentProvider['start']): Promise<Agent> {
+  async function bootJobs(idValue: string): Promise<Agent> {
     root = await mkdtemp(join(tmpdir(), 'dsh-jobs-orchestration-'))
     context = new Context()
     await context.plugin(SystemPrompt)
     await context.plugin(ToolRuntime)
     await context.plugin(LlmRuntime)
     await context.plugin(SessionStore)
-    await context.plugin(AgentRegistry)
     await context.plugin(SessionProjectionRegistry)
+    await context.plugin(AgentRegistry)
     await context.plugin(AgentLoop, { agents: [] })
-    await context.plugin(TestSessionQuery)
-    await context.plugin(SubagentRuntime)
     await context.plugin(LocalJobRegistry)
     await context.plugin(ToolJobs, {})
-    context.subagents.registerProvider({
-      name: 'scripted',
-      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
-      inheritsParentContext: false,
-      start,
-    })
-    await context.plugin(ToolSubagent, {
-      provider: 'scripted',
-      toolName: 'subagent',
-      backgroundMode: 'one-shot',
-      maxDepth: 'provider-managed',
-    })
     await context.plugin(primeRuntime, { stateDirectory: join(root, 'state') })
-    await context.plugin(primeAgent, { stateDirectory: join(root, 'state') })
+    await context.plugin(primeAgent, { stateDirectory: join(root, 'state'), requireOrchestrationTools: false })
     return ownerAgent(idValue)
   }
 
-  it('kills an obsolete job, leaves no orphan, and never restarts it', async () => {
-    let starts = 0
-    let disposed = 0
-    const agent = await bootJobs('jobs-parent', async (request) => {
-      starts += 1
-      // A proper child settles `aborted` on cancellation instead of rejecting.
-      const result = new Promise<SubagentResult>((resolve) => {
-        request.signal?.addEventListener('abort', () => {
-          resolve({ output: [], stopReason: 'aborted' })
-        }, { once: true })
-      })
-      return {
-        id: SessionId(`child-kill-${starts}`),
-        localAgent: undefined,
-        result,
-        dispose: () => { disposed += 1; return Promise.resolve() },
-      }
+  function startJob(agent: Agent, run: JobSpec['run']): string {
+    return context!.jobs.start({ kind: 'bash', label: 'Test job', owner: agent.id, run })
+  }
+
+  it('cancels a running job once and keeps its terminal result', async () => {
+    const agent = await bootJobs('jobs-parent')
+    let cancellations = 0
+    const id = startJob(agent, () => {
+      const { promise: done, resolve } = Promise.withResolvers<{ status: 'killed' }>()
+      return { done, cancel() { cancellations += 1; resolve({ status: 'killed' }) } }
     })
 
-    // Admit, decide the work is obsolete, kill, and confirm — one event-driven
-    // cell with no sleeps: every await resolves off a jobs notification.
-    const run = await completes(agent, `
-      const admission = await agents.spawn({ description: 'obsolete probe', prompt: 'probe', run_in_background: true })
-      if (admission.kind !== 'background') throw new Error('expected background job')
-      const jobId = admission.jobId
+    const { result } = await completes(agent, `
+      const jobId = ${JSON.stringify(id)}
       const kill = await jobs.kill({ job_id: jobId, reason: 'no longer needed' })
       const output = await jobs.output({ job_id: jobId, wait: true })
       const again = await jobs.kill({ job_id: jobId })
       const listed = await jobs.list({})
-      const out = { admission, kill, output, again, listed }
-      out
+      ;({ kill, output, again, listed })
     `)
-    const value = run.result as {
-      admission: { kind: string, jobId: string },
-      kill: { outcome: string, job: { status: string } },
-      output: { job: { status: string } },
-      again: { outcome: string, job: { status: string } },
-      listed: Array<{ status: string }>,
-    }
-    expect(value.admission).toMatchObject({ kind: 'background', jobId: expect.stringMatching(/^subagent-/) })
-    expect(value.kill.outcome).toBe('cancellation-requested')
-    expect(value.output.job.status).toBe('killed')
-    // A killed job is terminal: a second kill is a no-op, not a restart.
-    expect(value.again).toMatchObject({ outcome: 'already-finished', job: { status: 'killed' } })
-    expect(value.listed.some(job => job.status === 'killed')).toBe(true)
-    expect(starts).toBe(1)
-    expect(disposed).toBe(1)
+    expect(result).toMatchObject({
+      kill: { outcome: 'cancellation-requested' },
+      output: { job: { status: 'killed' } },
+      again: { outcome: 'already-finished', job: { status: 'killed' } },
+      listed: expect.arrayContaining([expect.objectContaining({ status: 'killed' })]),
+    })
+    expect(cancellations).toBe(1)
   }, 30_000)
 
-  it('reports a failed job as terminal and never restarts it', async () => {
-    let starts = 0
-    let disposed = 0
-    const agent = await bootJobs('jobs-failed', async () => {
-      starts += 1
-      return {
-        id: SessionId(`child-failed-${starts}`),
-        localAgent: undefined,
-        result: Promise.resolve({ output: [{ type: 'text', text: 'boom' }], stopReason: 'error' }),
-        dispose: () => { disposed += 1; return Promise.resolve() },
-      }
+  it('keeps a failed job terminal across repeated output reads', async () => {
+    const agent = await bootJobs('jobs-failed')
+    const id = startJob(agent, job => {
+      job.append('boom')
+      return { cancel() {}, done: Promise.resolve({ status: 'failed' }) }
     })
 
-    const run = await completes(agent, `
-      const admission = await agents.spawn({ description: 'doomed work', prompt: 'fail', run_in_background: true })
-      if (admission.kind !== 'background') throw new Error('expected background job')
-      const jobId = admission.jobId
+    const { result } = await completes(agent, `
+      const jobId = ${JSON.stringify(id)}
       const first = await jobs.output({ job_id: jobId, wait: true })
-      // Reading a terminal job again reports the same settled status.
       const second = await jobs.output({ job_id: jobId })
-      const out = { first, second }
-      out
+      ;({ first, second })
     `)
-    const value = run.result as { first: { job: { status: string } }, second: { job: { status: string } } }
-    expect(value.first.job.status).toBe('failed')
-    expect(value.second.job.status).toBe('failed')
-    // `failed` is terminal: no automatic restart happened anywhere in the flow.
-    expect(starts).toBe(1)
-    expect(disposed).toBe(1)
+    expect(result).toMatchObject({
+      first: { job: { status: 'failed' } },
+      second: { job: { status: 'failed' } },
+    })
   }, 30_000)
 })

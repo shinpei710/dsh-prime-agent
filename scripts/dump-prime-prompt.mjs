@@ -10,10 +10,6 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '..')
 const BASE_PATCH = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-base/cordis.patch.yml'))
-const MONITOR_PATCH = join(
-  dirname(fileURLToPath(import.meta.resolve('dsh-tool-monitor/package.json'))),
-  'cordis.patch.yml',
-)
 const PRIME_PATCH = join(PROJECT_ROOT, 'cordis.patch.yml')
 const PRIME_PRESET_PATCH = join(PROJECT_ROOT, 'presets', 'prime.patch.yml')
 const PRIME_AGENT_URL = pathToFileURL(join(PROJECT_ROOT, 'lib/index.js')).href
@@ -208,7 +204,6 @@ async function main() {
       'dsh-prime-agent/runtime',
       PRIME_RUNTIME_URL,
     )
-    const monitorPatches = loadOverlayPatches('prime-prompt-dump', MONITOR_PATCH)
     const registryPatch = [{
       insert: [{
         id: 'agent-preset-registry',
@@ -238,12 +233,16 @@ async function main() {
     ctx = await boot(
       'prime-prompt-dump',
       configPath,
-      [...basePatches, ...monitorPatches, ...primePatches, ...registryPatch, ...resolvedPresetPatches],
+      [...basePatches, ...primePatches, ...registryPatch, ...resolvedPresetPatches],
       undefined,
       import.meta.url,
     )
 
     let capturedRequest
+    let agentError
+    ctx.on('agent/error', ({ agent, error }) => {
+      if (agent === handle?.agent) agentError = error
+    })
     ctx.on('llm/stream', request => {
       if (isAgentLoopRequest(request)) {
         if (capturedRequest !== undefined) throw new Error('prompt dump expected exactly one Agent Loop model request')
@@ -266,7 +265,7 @@ async function main() {
       source: { kind: 'user' },
     }))
     await handle.agent.whenIdle()
-    if (capturedRequest === undefined) throw new Error('Prime Agent completed without issuing a model request')
+    if (capturedRequest === undefined) throw new Error('Prime Agent completed without issuing a model request', { cause: agentError })
 
     const output = options.systemOnly
       ? renderUsageLine(contextUsage(capturedRequest)) + '\n\n' + systemText(capturedRequest) + '\n'

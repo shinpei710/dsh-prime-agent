@@ -1,3 +1,6 @@
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { callTool } from './fixtures/call-tool.js'
 /**
  * Sandbox escalation acceptance through a REAL
  * escalating tool. The chain under test is genuine end to end — the `write`
@@ -94,8 +97,10 @@ async function bootFs(options: { mode: 'read-only' | 'workspace-write'; approval
   await context.plugin(SessionProjectionRegistry)
   await context.plugin(SystemPrompt)
   await context.plugin(ToolRuntime, {})
+  await context.plugin(NativeToolExecutor)
   await context.plugin(SandboxPolicyService, { mode: options.mode, workspaceRoot: workspace })
   await context.plugin(SandboxedFileSystem, { cwd: workspace })
+  await context.plugin(WorkingDirectory, { defaultDirectory: workspace })
   const toolFsFiber = context.plugin(ToolFs, {})
   await toolFsFiber.await()
   let approval: FakeApproval | undefined
@@ -115,13 +120,14 @@ async function bootFs(options: { mode: 'read-only' | 'workspace-write'; approval
   const agent = {
     id,
     session,
+    ctx: context,
   } as unknown as Agent
   return { agent, workspace, approval }
 }
 
 async function write(agent: Agent, args: Record<string, unknown>): Promise<ToolExecutionResult> {
   if (ctx === undefined) throw new Error('test context was not created')
-  return await ctx.tools.execute({
+  return await callTool(ctx, {
     callId: ToolCallId(`escalation-${++callNumber}`),
     name: 'write',
     arguments: args,

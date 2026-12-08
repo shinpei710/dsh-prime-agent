@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,11 @@ const childFixture = fileURLToPath(new URL('./fixtures/orphan-host-child.mjs', i
 function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0)
+    if (process.platform === 'linux') {
+      // A container's PID 1 may leave an exited process as an unreaped zombie.
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+      return stat[stat.lastIndexOf(')') + 2] !== 'Z'
+    }
     return true
   } catch (error: unknown) {
     return (error as NodeJS.ErrnoException | null)?.code === 'EPERM'

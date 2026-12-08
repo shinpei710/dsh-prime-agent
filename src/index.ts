@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import z from '@deepseek-ai/schemastery'
-import { defineTool, renderToolsSdk } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ResolvedToolSet, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
+import { renderToolsSdk } from '@deepseek-ai/dsh-tool-executor-ptc'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import './message-source.js'
@@ -232,11 +234,11 @@ interface PromptOptions {
   llm: LlmBindingLimits
 }
 
-function sdkText(ctx: Context, agent: Agent, options: PromptOptions): string {
-  const schemas = ctx.tools.schemas(agent)
+function sdkText(ctx: Context, agent: Agent, options: PromptOptions, toolSet?: ResolvedToolSet): string {
+  const schemas = ctx.tools.schemas(agent, toolSet)
     .filter(schema => schema.name !== REPL_TOOL_NAME)
     .map((schema) => {
-      const definition = ctx.tools.get(schema.name, agent)
+      const definition = ctx.tools.get(schema.name, agent, toolSet)
       if (definition === undefined) throw new Error(`dsh-prime-agent: capability disappeared during prompt assembly: ${schema.name}`)
       const override = TOOL_AGENT_DESCRIPTION_OVERRIDES[schema.name]
       const guidance = TOOL_AGENT_GUIDANCE[schema.name]
@@ -486,6 +488,13 @@ export function apply(ctx: Context, config: Config): void {
   }))
 
   registerApplyPatch(ctx)
+  ctx.tools.setExecutor(new class extends NativeToolExecutor {
+    override describe(tools: readonly ToolDefinition[]) {
+      const repl = tools.find(tool => tool.name === REPL_TOOL_NAME)
+      if (repl === undefined) throw new Error('dsh-prime-agent: repl tool is unavailable')
+      return super.describe([repl])
+    }
+  }(ctx))
   registerPolicy(ctx, { requireOrchestrationTools: config.requireOrchestrationTools ?? true })
   ctx.tools.guard(exec => exec.parent === undefined && exec.name !== REPL_TOOL_NAME
     ? `Call repl directly. Inside its code, invoke tools.${exec.name}(args); ${exec.name} is not directly callable in this session.`
@@ -493,12 +502,9 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const result = await next()
     if (context.agent === undefined) return result
-    const repl = result.tools.find(tool => tool.name === REPL_TOOL_NAME)
-    if (repl === undefined) throw new Error('dsh-prime-agent: repl tool is unavailable')
-    result.tools = [repl]
     result.sections = result.sections.filter(section =>
       section.name !== 'harness:identity' && !section.name.startsWith('tool:'))
-    const text = sdkText(ctx, context.agent, promptOptions)
+    const text = sdkText(ctx, context.agent, promptOptions, context.toolSet)
     const sdk = result.sections.find(section => section.name === 'tools:sdk')
     if (sdk === undefined) result.sections.push({ name: 'tools:sdk', text })
     else sdk.text = text

@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -64,7 +65,7 @@ function completion(execution: ToolExecutionResult): { logs: string[], result?: 
 
 async function runRepl(agent: Agent, code: string): Promise<{ logs: string[], result?: unknown }> {
   if (ctx === undefined) throw new Error('test context was not booted')
-  return completion(await ctx.tools.execute({
+  return completion(await callTool(ctx, {
     callId: ToolCallId(`prime-compose-${++callNumber}`),
     name: REPL_TOOL_NAME,
     arguments: { code },
@@ -116,8 +117,6 @@ async function bootPrimeHost(includeOfficialRuntime: boolean): Promise<{
   name: '@deepseek-ai/dsh-system-prompt'
 - id: tools
   name: '@deepseek-ai/dsh-tools'
-  config:
-    mode: native
 ${officialRuntime}- id: agents
   name: '@deepseek-ai/dsh-agent'
 - id: subagents
@@ -209,7 +208,7 @@ describe('Prime host patch composition', () => {
     // spill chain, with owner, backend and policy wired by config rather than by
     // hand in the test.
     const body = 'SPILL-'.repeat(1000)
-    const big = await ctx.tools.execute({
+    const big = await callTool(ctx, {
       callId: ToolCallId(`prime-compose-${++callNumber}`),
       name: REPL_TOOL_NAME,
       arguments: { code: '"SPILL-".repeat(1000)' },

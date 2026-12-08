@@ -1,3 +1,6 @@
+import FsLocal from '@deepseek-ai/dsh-fs-local'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import { callTool } from './fixtures/call-tool.js'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -59,7 +62,7 @@ function completion(execution: ToolExecutionResult): { logs: string[], result?: 
 
 async function runRepl(agent: Agent, code: string): Promise<{ logs: string[], result?: unknown }> {
   if (ctx === undefined) throw new Error('test context was not created')
-  return completion(await ctx.tools.execute({
+  return completion(await callTool(ctx, {
     callId: ToolCallId(`prime-preset-mount-${++callNumber}`),
     name: 'repl',
     arguments: { code },
@@ -119,6 +122,8 @@ describe('Prime packaged preset realm rows', () => {
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(FsLocal)
+    await ctx.plugin(WorkingDirectory)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(LocalJobRegistry)

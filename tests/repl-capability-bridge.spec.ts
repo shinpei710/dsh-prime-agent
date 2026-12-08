@@ -1,8 +1,35 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecutionInput, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { createReplBindings } from '../src/repl/bridge.js'
+
+vi.mock('@deepseek-ai/dsh-tools/pipeline', () => ({
+  ToolExecutionPipeline: class {
+    constructor(private readonly ctx: DispatchFixture) {}
+
+    executionMode(input: ToolExecutionInput) {
+      return { kind: this.ctx.mode(input.name) }
+    }
+
+    prepare(exec: ToolExecutionInput) {
+      return { kind: 'dispatch', exec }
+    }
+
+    dispatch(exec: ToolExecutionInput) {
+      return this.ctx.execute(exec)
+    }
+
+    complete(_exec: ToolExecutionInput, result: ToolExecutionResult) {
+      return result
+    }
+  },
+}))
+
+interface DispatchFixture {
+  execute(input: ToolExecutionInput): Promise<ToolExecutionResult>
+  mode(name: string): 'parallel' | 'exclusive'
+}
 
 function success(value: unknown, additionalContexts: unknown[] = []): ToolExecutionResult {
   return { isError: false, value, content: [], additionalContexts, concludesTurn: false } as ToolExecutionResult
@@ -24,10 +51,9 @@ function harness(
   const ctx = {
     tools: {
       schemas: () => names.map(name => ({ name })),
-      executionMode: (input: ToolExecutionInput) => ({ kind: mode(input.name) }),
-      execute,
     },
-    waterfall: async (_name: string, _dispatch: unknown, next: () => Promise<unknown>) => await next(),
+    execute, mode,
+    waterfall: async (_scope: unknown, _name: string, _dispatch: unknown, next: () => Promise<unknown>) => await next(),
   } as unknown as Context
   const exec = {
     agent, token, signal, callId: 'outer-call', rootCallId: 'root-call',
@@ -88,6 +114,7 @@ describe('REPL capability bridge', () => {
       'tool/ptc-dispatch-start',
     ])
 
+    await vi.waitFor(() => expect(releases.has('fast')).toBe(true))
     releases.get('fast')!()
     await Promise.resolve()
     expect(h.events.map(event => event.type)).toEqual([
@@ -166,6 +193,7 @@ describe('REPL capability bridge', () => {
     const tools = namespace(h.leased.bindings, 'tools')
     const slow = tools.slow!({})
     const fast = tools.fast!({})
+    await vi.waitFor(() => expect(releases.has('fast')).toBe(true))
     releases.get('fast')!()
     await Promise.resolve()
     expect(h.deferred).toEqual([])

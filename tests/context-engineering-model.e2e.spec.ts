@@ -174,17 +174,17 @@ async function setup(scenario: string, source: FixtureSource, queryFaults = fals
   await ctx.plugin(LlmDeepSeek)
   await ctx.plugin(primeRuntime, { stateDirectory })
   registerFixtures(ctx, state)
-  await ctx.plugin(primeAgent, {
-    stateDirectory,
-    requireOrchestrationTools: false,
-    llm: { maxTokens: 1024 },
-  })
   await ctx.plugin(contextManager, { stateDirectory, thresholdRatio: 0.99, retainTokens: 2000 })
   const control = observeCalls(ctx, records, queryFaults)
   const agent = await ctx.agentLoop.create(SessionId(`context-engineering-${scenario}`), {
     provider: 'deepseek-official',
     model: 'deepseek-v4-flash',
     maxTokens: 2048,
+  })
+  await agent.ctx.plugin(primeAgent, {
+    stateDirectory,
+    requireOrchestrationTools: false,
+    llm: { maxTokens: 1024 },
   })
   control.arm(agent)
   return { context: ctx, agent, state, records, stateDirectory, control }

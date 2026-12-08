@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { load } from 'js-yaml'
 import { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-include'
 import { isJsExpr } from '@deepseek-ai/cordis-plugin-loader'
@@ -26,10 +26,6 @@ function stateDirectoryExpr(row: Row | undefined): string | undefined {
 
 describe('Prime packaging boundary', () => {
   const BASE_PATCH = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/cordis.patch.yml')
-  const MONITOR_PATCH = resolve(
-    dirname(createRequire(import.meta.url).resolve('dsh-tool-monitor/package.json')),
-    'cordis.patch.yml',
-  )
 
   it('ships Agent-local preset plugins as production dependencies', async () => {
     const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
@@ -135,25 +131,15 @@ describe('Prime packaging boundary', () => {
     })
   })
 
-  it('pins the companion monitor bundle without replacing the host jobs registry', async () => {
-    const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
-      devDependencies?: Record<string, string>
-    }
-    expect(manifest.devDependencies?.['dsh-tool-monitor']).toBe(
-      'https://github.com/yoke233/dsh-tool-monitor/archive/50127e3a82d7baa858b9df1dbea12e547b7e797e.tar.gz',
-    )
-
-    const base = load(await readFile(BASE_PATCH, 'utf8'), { schema: entryListSchema }) as Row[]
-    const monitor = load(await readFile(MONITOR_PATCH, 'utf8'), { schema: entryListSchema }) as Row[]
+  it('leaves the host Jobs registry in place', async () => {
+    const base = await loadDialect(BASE_PATCH)
     const prime = await loadDialect('../cordis.patch.yml')
-    let composed = applyEntryPatches([], base, () => undefined) as Row[]
-    composed = applyEntryPatches(composed, monitor, () => undefined) as Row[]
-    composed = applyEntryPatches(composed, prime, () => undefined) as Row[]
+    const host = applyEntryPatches([], base, () => undefined) as Row[]
+    const composed = applyEntryPatches(host, prime, () => undefined) as Row[]
 
-    expect(composed.find(row => row.id === 'jobs')?.disabled).not.toBe(true)
-    expect(composed.find(row => row.id === 'monitor-jobs')).toBeUndefined()
-    expect(composed).toContainEqual({ id: 'tool-monitor', name: 'dsh-tool-monitor/tool' })
-    expect(composed.find(row => row.id === 'prime-code-runtime')?.name).toBe('dsh-prime-agent/runtime')
+    const hostJobs = host.filter(row => row.id === 'jobs' || row.id === 'jobs-local')
+    expect(hostJobs).not.toHaveLength(0)
+    expect(composed.filter(row => row.id === 'jobs' || row.id === 'jobs-local')).toEqual(hostJobs)
   })
 
   // Prime delegates adjacent-agent message scheduling to the 0.1.2-rc.1 base bundle.

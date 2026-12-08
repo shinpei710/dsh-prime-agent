@@ -1,3 +1,4 @@
+import { callTool } from './fixtures/call-tool.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -21,12 +22,12 @@ import { TaskNotes } from '../src/context/notes.js'
 let ctx: Context | undefined, root: string | undefined
 afterEach(async () => { await ctx?.fiber.dispose(); ctx = undefined; if (root) await rm(root, { recursive: true, force: true }); root = undefined })
 
-function cell(code: string): ReplayEntry {
+function cell(code: string, name = 'repl'): ReplayEntry {
   const id = ToolCallId(`cell-${Math.random()}`), argumentsJson = JSON.stringify({ code })
   return { kind: 'chunks', chunks: [
     { type: 'block-start', index: 0, blockType: 'tool-call' },
-    { type: 'tool-call-delta', index: 0, id, name: 'repl', argumentsDelta: argumentsJson },
-    { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'repl', arguments: argumentsJson } },
+    { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: argumentsJson },
+    { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: argumentsJson } },
     { type: 'finish', reason: { kind: 'tool-calls' } },
   ] }
 }
@@ -53,7 +54,6 @@ async function setup(script: ReplayEntry[], options: SetupOptions = {}) {
   await ctx.plugin(TokenMeter)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(primeRuntime, { stateDirectory: root, ...runtimeLimits })
-  await ctx.plugin(primeAgent, { stateDirectory: root, requireOrchestrationTools: false })
   await ctx.plugin(contextManager, {
     stateDirectory: root,
     thresholdRatio,
@@ -69,6 +69,7 @@ async function setup(script: ReplayEntry[], options: SetupOptions = {}) {
     providers: [{ id: 'context-test', models: [{ id: 'model', contextWindow: 100000 }] }],
   })
   const agent = await ctx.agentLoop.create(SessionId('context-owner'), { provider: 'context-test', model: 'model' })
+  await agent.ctx.plugin(primeAgent, { stateDirectory: root, requireOrchestrationTools: false })
   return { context: ctx, agent, requests, replay }
 }
 
@@ -94,7 +95,6 @@ async function setupCompetingCompactors(
   await ctx.plugin(HostProbeCompaction, { thresholdRatio: 0.2, retainTokens: 3000 })
   const hostCompaction = ctx.compaction as HostProbeCompaction
   await ctx.plugin(primeRuntime, { stateDirectory: root })
-  await ctx.plugin(primeAgent, { stateDirectory: root, requireOrchestrationTools: false })
   const requests: GenerateOptions[] = []
   ctx.on('llm/stream', (options, next) => { requests.push(options); return next() })
   const overrideFile = join(root, 'replay.json')
@@ -105,7 +105,17 @@ async function setupCompetingCompactors(
   })
   const agent = await ctx.agentLoop.create(SessionId('context-order-owner'), { provider: 'context-test', model: 'model' })
   let primeScope: Context | undefined
+  if (!mountPrime) {
+    ctx.tools.register(defineTool({
+      name: 'native_probe',
+      description: 'Produce a large native tool result for the host compactor.',
+      parameters: { code: { type: 'string' } },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+      execute: async () => 'host-tail'.repeat(2000),
+    }))
+  }
   if (mountPrime) {
+    await agent.ctx.plugin(primeAgent, { stateDirectory: root, requireOrchestrationTools: false })
     primeScope = agent.ctx.isolate('compaction').isolate('toolResultPruner')
     await primeScope.plugin(contextManager, {
       stateDirectory: root,
@@ -164,7 +174,7 @@ describe('Prime history window on the real DSH loop', () => {
 
   it('leaves a non-Prime agent on the inherited Host backend', async () => {
     const { agent, hostCompaction, replay } = await setupCompetingCompactors([
-      cell('"host-tail".repeat(2000)'), answer(),
+      cell('', 'native_probe'), answer(),
     ], false)
     await send(agent, 'sibling evidence '.repeat(12000))
     replay.assertConsumed()
@@ -339,7 +349,7 @@ describe('Prime history window on the real DSH loop', () => {
 
   it('fails closed without an owner and does not mutate a cancelled manual window', async () => {
     const { context, agent } = await setup([answer()])
-    const result = await context.tools.execute({ callId: ToolCallId('ownerless'), name: 'notes_read', arguments: {}, signal: new AbortController().signal })
+    const result = await callTool(context, { callId: ToolCallId('ownerless'), name: 'notes_read', arguments: {}, signal: new AbortController().signal })
     expect(result.isError).toBe(true)
     await send(agent, 'evidence '.repeat(3000))
     const before = agent.session.seq
