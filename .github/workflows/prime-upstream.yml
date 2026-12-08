@@ -48,15 +48,17 @@ jobs:
         run: |
           branch="sync/prime-agent-${TARGET_SHA}"
           count=$(gh pr list --head "$branch" --base "$DEFAULT_BRANCH" --state open --json number --jq length)
-          printf 'count=%s\n' "$count" >> "$GITHUB_OUTPUT"
+          if [[ "$count" == 0 ]]; then
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: inputs.probe_copilot || steps.proposal.outputs.count == '0'
+        if: inputs.probe_copilot || steps.proposal.outputs.needed == 'true'
         with:
           node-version: '24'
 
       - name: Install Copilot CLI
-        if: inputs.probe_copilot || steps.proposal.outputs.count == '0'
+        if: inputs.probe_copilot || steps.proposal.outputs.needed == 'true'
         run: npm install --global @github/copilot@1.0.118
 
       - name: Verify Copilot authentication
@@ -69,11 +71,11 @@ jobs:
           grep -qx PRIME_SYNC_OK "$RUNNER_TEMP/prime-probe"
 
       - name: Install locked test dependencies
-        if: steps.proposal.outputs.count == '0'
+        if: steps.proposal.outputs.needed == 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Port upstream behavior
-        if: steps.proposal.outputs.count == '0'
+        if: steps.proposal.outputs.needed == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ steps.detect.outputs.head }}
@@ -97,11 +99,11 @@ jobs:
           bash .github/scripts/prime-sync.sh record "$TARGET_SHA" "$(<"$RUNNER_TEMP/prime-decision")"
 
       - name: Build the tracked distribution
-        if: steps.proposal.outputs.count == '0'
+        if: steps.proposal.outputs.needed == 'true'
         run: npm run build
 
       - name: Run the full suite and pack check without network access
-        if: steps.proposal.outputs.count == '0'
+        if: steps.proposal.outputs.needed == 'true'
         run: |
           candidate=$(mktemp -d)
           git add -A -- lib
@@ -122,7 +124,7 @@ jobs:
 
       - name: Export the verified patch
         id: candidate
-        if: steps.proposal.outputs.count == '0'
+        if: steps.proposal.outputs.needed == 'true'
         env:
           TARGET_SHA: ${{ steps.detect.outputs.head }}
         run: |
