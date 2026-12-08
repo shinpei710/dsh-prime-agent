@@ -119,7 +119,8 @@ jobs:
               cd /tmp/project
               npm run check:all
               diff -qr /candidate/lib lib
-              npm pack --dry-run --ignore-scripts
+              npm pack --dry-run --ignore-scripts --json > /tmp/prime-pack.json
+              node -p "require(\"/tmp/prime-pack.json\")[0].filename"
             '
 
       - name: Export the verified patch
@@ -175,7 +176,8 @@ jobs:
             exit 1
           fi
           branch="sync/prime-agent-${TARGET_SHA}"
-          if [[ -n "$(git_remote ls-remote --heads origin "refs/heads/$branch")" ]]; then
+          existing=$(git_remote ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$existing" ]]; then
             git_remote fetch origin "refs/heads/$branch"
             test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git write-tree)"
           else
