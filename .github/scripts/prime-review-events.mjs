@@ -7,7 +7,8 @@ const blockedDecisions = new Set([
   'BLOCKED_POLICY_CONFLICT', 'BLOCKED_VERIFICATION', 'BLOCKED_OTHER',
 ])
 const allowedDecisions = new Set(['UPDATED', 'NO_PORT_NEEDED', ...blockedDecisions])
-const stats = { invalidLines: 0, modelCalls: 0, modelErrors: 0, sessionErrors: 0, edits: 0, reviewEdits: 0, failedEdits: 0, deniedEdits: 0 }
+const editingTools = new Set(['edit', 'create', 'apply_patch'])
+const stats = { invalidLines: 0, modelCalls: 0, modelErrors: 0, sessionErrors: 0, edits: 0, patches: 0, reviewEdits: 0, failedEdits: 0, deniedEdits: 0 }
 const pendingEdits = new Set()
 let finalMessage = ''
 
@@ -31,9 +32,10 @@ for await (const line of createInterface({ input: createReadStream(process.argv[
       stats.sessionErrors++
       break
     case 'tool.execution_start':
-      if (data?.toolName === 'edit') {
+      if (editingTools.has(data?.toolName)) {
         pendingEdits.add(data.toolCallId)
         stats.edits++
+        if (data.toolName === 'apply_patch') stats.patches++
         const path = data.arguments?.path
         if (typeof path === 'string' && /(?:^|\/)docs\/upstream-adaptations\.md$/u.test(path)) stats.reviewEdits++
       }

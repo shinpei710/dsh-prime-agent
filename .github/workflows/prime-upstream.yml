@@ -92,6 +92,7 @@ jobs:
           In docs/upstream-adaptations.md, record the adopted, adapted, and deferred decisions under the exact SHA $TARGET_SHA.
           Include a regression test for every code change. Record changes that depend on DSH or need broader edits as deferred.
           If the review finds no changes to port within this scope, record why under that same SHA in docs/upstream-adaptations.md.
+          Use the provided file editing tool (apply_patch or edit) to make the changes before returning a decision.
           Check that the review file contains the full SHA before returning UPDATED or NO_PORT_NEEDED.
           For a completed review, return exactly one line containing UPDATED or NO_PORT_NEEDED.
           If the review cannot be completed, return one JSON object on one line with decision and reason. Example: {"decision":"BLOCKED_MISSING_INPUT","reason":"The upstream diff could not be opened."}
@@ -101,8 +102,10 @@ jobs:
           EOF_PROMPT
           )
           copilot_exit=0
+          # Some Copilot models expose apply_patch instead of edit/create.
+          # Keep the existing path-scoped write approvals and staged-patch checks.
           copilot --no-auto-update --no-ask-user --disable-builtin-mcps --output-format json \
-            --add-dir "$input" --available-tools=view,grep,glob,edit \
+            --add-dir "$input" --available-tools=view,grep,glob,edit,create,apply_patch \
             --allow-tool='write(src/**),write(tests/**),write(README.md),write(docs/architecture.md),write(docs/upstream-adaptations.md)' \
             -s -p "$prompt" > "$RUNNER_TEMP/prime-review.jsonl" 2> "$RUNNER_TEMP/prime-review.stderr" || copilot_exit=$?
           printf 'Copilot CLI exit=%d stderr_bytes=%d\n' "$copilot_exit" "$(wc -c < "$RUNNER_TEMP/prime-review.stderr")"
