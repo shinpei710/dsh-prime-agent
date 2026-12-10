@@ -81,8 +81,26 @@ case "${1:-}" in
     revision "$head"
     git add -A
     check_patch model
-    if git diff --cached --quiet -- docs/upstream-adaptations.md || ! grep -Fq -- "$head" docs/upstream-adaptations.md; then
-      echo 'The candidate must record the decisions and exact upstream SHA.' >&2
+    review_changed=false
+    if ! git diff --cached --quiet -- docs/upstream-adaptations.md; then
+      review_changed=true
+    fi
+    review_has_sha=false
+    if grep -Fq -- "$head" docs/upstream-adaptations.md; then
+      review_has_sha=true
+    fi
+    printf 'Review log changed=%s full_sha_present=%s\n' "$review_changed" "$review_has_sha"
+    case "$decision" in
+      UPDATED|NO_PORT_NEEDED) ;;
+      BLOCKED) echo 'Copilot reported BLOCKED.' >&2; exit 1 ;;
+      *) echo 'Copilot did not return an accepted review decision.' >&2; exit 1 ;;
+    esac
+    if [[ "$review_changed" != true ]]; then
+      echo 'Copilot left docs/upstream-adaptations.md unchanged.' >&2
+      exit 1
+    fi
+    if [[ "$review_has_sha" != true ]]; then
+      echo 'The updated review log is missing the full upstream SHA.' >&2
       exit 1
     fi
     case "$decision" in
@@ -93,9 +111,11 @@ case "${1:-}" in
         fi
         ;;
       NO_PORT_NEEDED)
-        git diff --cached --quiet -- src tests README.md docs/architecture.md || exit 1
+        if ! git diff --cached --quiet -- src tests README.md docs/architecture.md; then
+          echo 'NO_PORT_NEEDED allows edits only to the review log.' >&2
+          exit 1
+        fi
         ;;
-      *) echo 'Copilot did not complete the review.' >&2; exit 1 ;;
     esac
     printf '%s\n' "$head" > "$revision_file"
     git add "$revision_file"
