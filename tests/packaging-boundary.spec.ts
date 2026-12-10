@@ -27,6 +27,16 @@ function stateDirectoryExpr(row: Row | undefined): string | undefined {
 describe('Prime packaging boundary', () => {
   const BASE_PATCH = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-base/cordis.patch.yml')
 
+  it('lets Git installs use the tracked entry point without a prepare script', async () => {
+    const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
+      main: string
+      scripts: Record<string, string>
+    }
+    expect(manifest.scripts.prepare).toBeUndefined()
+    expect(manifest.scripts.prepack).toBe('npm run build')
+    await expect(readFile(resolve(import.meta.dirname, '..', manifest.main), 'utf8')).resolves.toBeTypeOf('string')
+  })
+
   it('ships Agent-local preset plugins as production dependencies', async () => {
     const manifest = JSON.parse(await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8')) as {
       dependencies?: Record<string, string>

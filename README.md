@@ -63,7 +63,16 @@ repl({ code: `await review('a') // Map 和函数都还活着` })
 
 ## 安装与启用
 
-版本 0.9.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。以下命令在源码目录运行。
+版本 0.9.0 面向 DeepSeek Harness `0.2.2-rc.5`，需要 Node.js 24.9 或更新版本。
+
+从 GitHub 安装时，建议固定到已验证版本的 commit SHA；Git 安装直接使用仓库中已构建的 `lib/`，不需要为 Prime 放行安装脚本：
+
+```sh
+dsh plugin --profile web add 'github:shinpei710/dsh-prime-agent#<commit-sha>'
+dsh --profile web --dump-config
+```
+
+开发本地源码时，使用下面的方式。`npm pack` 会先重新构建 `lib/`，不要下载 GitHub 自动生成的源码压缩包来代替 `.tgz`：
 
 ```sh
 npm ci
@@ -79,6 +88,8 @@ dsh --profile web --dump-config
 Host runtime 会监控启动它的直接父进程。Windows 父 shell 被强制终止或 macOS/POSIX 子进程被重新托管时,插件会释放整个 Cordis tree、Realm Worker 与该进程持有的 Realm leases,随后退出;根级 dispose 未在 5 秒内结算时强制非零退出。它面向前台 `dsh` 生命周期,不支持把宿主有意脱离父进程作为 daemon 运行。
 
 ### TUI 运行
+
+以下命令假设 `tui` profile 已安装 TUI bundle。`--profile tui` 只是选择 profile，不会安装 TUI 界面；全新 DSH 安装可先用上面的 `web` profile 验证。
 
 Prime 的 `cordis.patch.yml` 只插入 `prime-code-runtime` Host row；`presets/prime.patch.yml` 通过标准 preset registry 注册 `prime`。TUI Profile 提供唯一的 Host registry，Prime 包把它作为 optional peer 使用，不创建第二套 settings、app-boot 或 preset registry。
 
