@@ -2,7 +2,10 @@
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 
-const allowedDecisions = new Set(['UPDATED', 'NO_PORT_NEEDED', 'BLOCKED'])
+const allowedDecisions = new Set([
+  'UPDATED', 'NO_PORT_NEEDED', 'BLOCKED', 'BLOCKED_MISSING_INPUT', 'BLOCKED_PERMISSIONS',
+  'BLOCKED_POLICY_CONFLICT', 'BLOCKED_VERIFICATION', 'BLOCKED_OTHER',
+])
 const stats = { invalidLines: 0, modelCalls: 0, modelErrors: 0, sessionErrors: 0, edits: 0, reviewEdits: 0, failedEdits: 0, deniedEdits: 0 }
 const pendingEdits = new Set()
 let finalMessage = ''

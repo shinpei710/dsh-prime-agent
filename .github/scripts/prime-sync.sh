@@ -92,7 +92,10 @@ case "${1:-}" in
     printf 'Review log changed=%s full_sha_present=%s\n' "$review_changed" "$review_has_sha"
     case "$decision" in
       UPDATED|NO_PORT_NEEDED) ;;
-      BLOCKED) echo 'Copilot reported BLOCKED.' >&2; exit 1 ;;
+      BLOCKED|BLOCKED_MISSING_INPUT|BLOCKED_PERMISSIONS|BLOCKED_POLICY_CONFLICT|BLOCKED_VERIFICATION|BLOCKED_OTHER)
+        printf 'Copilot reported %s.\n' "$decision" >&2
+        exit 1
+        ;;
       *) echo 'Copilot did not return an accepted review decision.' >&2; exit 1 ;;
     esac
     if [[ "$review_changed" != true ]]; then
