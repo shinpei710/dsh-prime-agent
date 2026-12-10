@@ -17,6 +17,8 @@ afterEach(async () => {
 describe('Prime prompt dump script', () => {
   it('boots the shipped composition and writes a bounded terminal result', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-prime-prompt-script-'))
+    // DSH resolves project skill roots from the nearest Git-root marker.
+    await mkdir(join(root, '.git'))
     const skillDirectory = join(root, '.agents/skills/dump-test')
     await mkdir(skillDirectory, { recursive: true })
     await writeFile(join(skillDirectory, 'SKILL.md'), [
