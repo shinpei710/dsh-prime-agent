@@ -93,8 +93,11 @@ jobs:
           Include a regression test for every code change. Record changes that depend on DSH or need broader edits as deferred.
           If the review finds no changes to port within this scope, record why under that same SHA in docs/upstream-adaptations.md.
           Check that the review file contains the full SHA before returning UPDATED or NO_PORT_NEEDED.
-          Return exactly one line: UPDATED, NO_PORT_NEEDED, BLOCKED_MISSING_INPUT, BLOCKED_PERMISSIONS, BLOCKED_POLICY_CONFLICT, BLOCKED_VERIFICATION, or BLOCKED_OTHER.
-          Use a BLOCKED result only when the review cannot be completed. A deferred change or verification delegated to this workflow does not block the review.
+          For a completed review, return exactly one line containing UPDATED or NO_PORT_NEEDED.
+          If the review cannot be completed, return one JSON object on one line with decision and reason. Example: {"decision":"BLOCKED_MISSING_INPUT","reason":"The upstream diff could not be opened."}
+          Allowed blocked decisions are BLOCKED_MISSING_INPUT, BLOCKED_PERMISSIONS, BLOCKED_POLICY_CONFLICT, BLOCKED_VERIFICATION, and BLOCKED_OTHER.
+          State the concrete blocker in one sentence of at most 280 characters. The reason will appear in a public log. Omit secrets, private data, source excerpts, and raw tool output.
+          A deferred change or verification delegated to this workflow does not block the review.
           EOF_PROMPT
           )
           copilot_exit=0
