@@ -24,6 +24,20 @@ The packaged Prime preset was compared with the standard preset from `@deepseek-
 
 The fan-in port returns each successful activation after a later admission fails. Result collection can recover a DSH settlement notice after a restart. The automatic gate follows the historical interval and compaction contract with an opt-in default and local-memory scope. [Fan-in](https://github.com/PrimeIntellect-ai/prime-agent/commit/b855ead4d3c7083a39670b46c63bb6713446d97e) · [Historical automatic reviewer](https://github.com/PrimeIntellect-ai/prime-agent/blob/aacf04b4678fd02cf46b69ab0bdcbc5d29baab45/packages/coding-agent/src/core/refinement/refinement.ts) · [Current refinement setting](https://github.com/PrimeIntellect-ai/prime-agent/blob/975d70dd7352e0e4748c33faee85405e6c16ac4f/crates/pa-core/src/session_engine/refinement_gate.rs)
 
+## 2026-12-11 — tracked-path review `f357580d453fe3fcf26fbd6b8470fd1b8e626358`
+
+This reviews the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Session/tree ownership, delegated tool authorization and cancellation, and bounded board storage | Adopt existing DSH behavior | Keep the live calling Agent, DSH delegation pipeline and abort signal authoritative. The existing board is rooted by the DSH Agent tree and caps its file, posts, claims, proposals and voters. |
+| Delegation effort inheritance and spawn override | Defer | The change requires an effort field in DSH's delegation schema and a compatible child model/prompt contract. Do not send unsupported options or create a parallel model-setting path. |
+| Board @mention wakeups, no-session ephemeral board paths, post hooks and batched snapshots | Defer | These alter board and child lifecycle behavior beyond the current tool/store seam. A port needs a separately reviewed DSH-owned wakeup and tree-path contract with bounded fan-out and cancellation. |
+| Inbox quotas, detached-completion notifications, orphan reaping, Windows process identity/job handling, and refinement error persistence | Defer | These belong to upstream kernel, daemon, process, or Session lifecycle ownership; this package must not add parallel host persistence or process-management machinery. |
+| MCP authentication refresh changes | Defer | DSH's installed MCP client owns server authentication and refresh behavior; this package does not implement a second MCP client. |
+
+No code change is ported from this candidate. Its DSH-compatible ownership, authorization, cancellation, tree isolation and bounded board behavior already exist; the remaining changes either require host-owned DSH seams or expand public behavior beyond the reviewed scope. No regression test is needed because no code changed.
+
 ## 2026-12-10 — tracked-path review `a6a353db964a32b5ea2d18607d3608c334c0db01`
 
 This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
