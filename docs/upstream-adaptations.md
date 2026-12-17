@@ -24,6 +24,21 @@ The packaged Prime preset was compared with the standard preset from `@deepseek-
 
 The fan-in port returns each successful activation after a later admission fails. Result collection can recover a DSH settlement notice after a restart. The automatic gate follows the historical interval and compaction contract with an opt-in default and local-memory scope. [Fan-in](https://github.com/PrimeIntellect-ai/prime-agent/commit/b855ead4d3c7083a39670b46c63bb6713446d97e) · [Historical automatic reviewer](https://github.com/PrimeIntellect-ai/prime-agent/blob/aacf04b4678fd02cf46b69ab0bdcbc5d29baab45/packages/coding-agent/src/core/refinement/refinement.ts) · [Current refinement setting](https://github.com/PrimeIntellect-ai/prime-agent/blob/975d70dd7352e0e4748c33faee85405e6c16ac4f/crates/pa-core/src/session_engine/refinement_gate.rs)
 
+## 2026-12-17 — tracked-path review `579665e7405214b68093724624533aa60a579882`
+
+This reviews the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Session/tree-scoped board storage and bounded writes | Adopt existing DSH behavior | The existing board is rooted by the live DSH Agent tree and already bounds the serialized file, posts, claims, proposals and voters; file and in-memory writes are also canceled and serialized under DSH's tool execution and abort signals. |
+| Live background bash and factory/task quiescence | Defer | DSH owns Terminal and Jobs lifecycle, output, cancellation and background settlement. The upstream snapshot and factory changes belong to the upstream Python kernel and Rust executor, so this package will not maintain a parallel handle or task registry. |
+| Compaction skip reasons and summarizer usage accounting | Defer | DSH owns compaction and provider usage behavior. Importing upstream Rust representation changes or cache/usage arithmetic would duplicate host-owned policy and would not expose a verified DSH provider seam. |
+| Ephemeral no-session board inheritance and teardown | Defer | DSH board paths are rooted in the live Agent tree and durable session state; creating upstream ephemeral tree directories or root teardown would bypass DSH Session ownership and lifecycle. |
+| Python `BashSnapshot` handle removal and Factory `foreach` JSON/text capture | Defer | These are upstream runtime and executor semantics. DSH uses its own TypeScript Realm plus DSH Terminal/Jobs and has no Python shim or Factory executor to change. |
+| Rust callback thread-safety markers | Reject | These are implementation annotations in upstream Rust traits and are not a portable behavior contract. DSH does not copy upstream callback or async internals. |
+
+No code change is ported from this candidate. The candidate adds Rust/Python runtime implementation details and tests, while the DSH-compatible board bounds and live-session cancellation behavior already exist in this package. The only remaining board and background-work changes require host-owned DSH lifecycle or executor seams, and no in-scope public behavior or bug can be safely adapted without them. No regression test is needed because no code changed.
+
 ## 2026-12-11 — tracked-path review `f357580d453fe3fcf26fbd6b8470fd1b8e626358`
 
 This reviews the supplied tracked-path diff only, not a complete upstream baseline audit.
