@@ -51,3 +51,21 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-18 — tracked-path review `883cedda5b3ff46fe73f8a1f97c6b3dc1d1ea6ca`
+
+This reviews the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Kernel override execution diagnostics and selected-source skill loading | Defer | The Rust/Python bootstrap and skill import machinery are upstream runtime internals. Prime in DSH uses the packaged TypeScript Realm and DSH skill composition; it intentionally has no general dynamic-import seam. |
+| Kernel-managed Python layout and shared venv probes | Defer | Python environment provisioning and interpreter layout belong to the upstream kernel/daemon. DSH does not install or manage an upstream Python kernel and must preserve the existing executor and plugin dependencies. |
+| Awaited Bash snapshots, Bash liveness, completion notices, and Python interrupt/window behavior | Defer | DSH owns terminal execution through its official Terminal and Jobs integrations, cancellation, and completion delivery. Importing upstream Bash snapshot state or replacing platform interrupt behavior would create a parallel execution layer. |
+| Model usage derivation, provider retry, compaction accounting, and state restore metadata | Defer | DSH/host provider, token-meter, compaction, and Session persistence own these values and lifecycles. Partial accounting or metadata would not have equivalent guarantees in this package. |
+| Inbox quota/error text and bash exit-class metadata | Adapt existing DSH behavior | DSH already bounds and isolates Session data and routes cancellation through its own inbox/notice paths. Text-only upstream parser changes are not a portable contract and do not justify a public string or metadata change. |
+| Session and no-session board cleanup, batched board snapshots, and at-most-one board file bound | Adopt existing DSH behavior | DSH's `BoardStore` is already file-bounded and locked, rooted by the live DSH Agent tree, and isolated by tree ID. It uses DSH Atomic Write and abort signals. A board snapshot API or upstream ephemeral-directory teardown is not needed and could weaken current ownership or lifecycle rules. |
+| MCP HTTP session refresh and authentication changes | Defer | DSH's installed MCP client and host credential management own authentication and refresh. This package must not implement a second MCP client or refresh policy. |
+| Python Factory foreach output capture and Python runtime frame trimming | Defer | These changes depend on the upstream Python runtime and Factory executor. This project uses TypeScript Realm and DSH's official Terminal/workflow seams, so importing them would be outside the compatibility boundary. |
+| Daemon worker, spawn-name, provider, telemetry, orphan, and process lifecycle changes | Defer | Session, daemon, worker identity, process, and persistence ownership belong to DSH or the upstream host kernel. This package must not add parallel worker or process-management machinery. |
+
+No code change is ported from this candidate. The changes compatible with DSH's model are already provided by existing DSH ownership, permission, cancellation, tree isolation, bounded storage, and executor seams; the remaining areas require upstream or DSH host-owned lifecycle contracts. No regression test is needed because no code changed.
