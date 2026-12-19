@@ -51,3 +51,17 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-19 — tracked-path review `36b7a10f93fd5844b3dea8bf1c6de27ef5bb9fe4`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Session and fork isolation, direct-child authorization and settlement, cancellation, bounded board state, and live-namespace-loss recovery | Adopt existing DSH behavior | Keep `exec.agent`, DSH-owned Session and tree identities, direct-child catalog/events, `ToolExecutionPipeline`, abort signals, and the existing bounded board and Realm namespace lifecycle as authority. |
+| Inbox key filtering, bash completion markers, and targeted notice payload fields | Adapt existing behavior where DSH already exposes it | DSH's orchestration collection already consumes direct-child lifecycle events and inbox settlement notices. This review does not add upstream-specific sender/key metadata or a second notice protocol. |
+| Python skill loading, managed-Python provisioning, inbox persistence, bash/media/background completion details, fork notices, model usage, compaction, MCP refresh, Factory `foreach`, and Python interrupt/window behavior | Defer | These change or depend on upstream Rust/Python kernels and executors, daemon/process ownership, provider and MCP clients, Session persistence, or public lifecycle fields. DSH owns those seams and must not import a parallel runtime or persistence stack. |
+| Board batched snapshots and no-session board inheritance | Defer | These require host-specific worker and board-mount behavior beyond the existing tree-rooted `BoardStore` and tool contract. |
+| Effort inheritance, stable refinement hooks, detached-completion quiescence, usage/tool telemetry, and provider retry outcome persistence | Defer | They depend on DSH or upstream fields that are not exposed by the existing public child, billing, or Session interfaces. Any port needs a separately reviewed DSH contract and broader edits. |
+
+No code change is ported from this candidate. The diff changes upstream runtime internals or behavior not represented by a DSH-compatible public seam; the candidate also contains no additional TypeScript behavior absent from the existing DSH ownership, permission, cancellation, bounded-state, and namespace-loss paths. No regression test is needed because no code changed.
