@@ -51,3 +51,18 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-20 — tracked-path review `f3a3acfa5daaf4018204d20a1c4bcd9b75e00e28`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Selected-skill source loading and managed-Python bootstrap | Defer | These changes belong to the upstream Python kernel bootstrap and interpreter layout. DSH uses the installed Realm/Worker executor and does not install or load a parallel Python skill runtime. |
+| Awaited Bash snapshots, busy-wait detection, fork notices, inbox journal redesign, and provider/model accounting | Defer | These are upstream Rust Session, daemon, kernel, provider, retry, or persistence contracts. DSH owns cancellation, realm budgets, Session isolation, and package-visible behavior; adding parallel host accounting or retry machinery would bypass those seams. |
+| Board batched snapshots and consistent reads/tallies | Adopt existing DSH behavior | The existing tree-scoped `BoardStore` already serializes updates, isolates Agent trees, bounds file/posts/claims/proposals/voters, and serves bounded reads and tallies. The upstream snapshot refactor is an internal representation change, not a public behavior gap. |
+| Python `BashSnapshot` live-handle behavior and MCP session-expiry fallback | Defer | DSH does not execute upstream Python cells or run a second MCP client. Bash and MCP lifecycle behavior remain owned by DSH's Realm/Terminal and installed MCP dependencies. |
+| Factory per-instance foreach JSON capture | Defer | This belongs to the upstream Python Factory executor. DSH uses its existing TypeScript orchestration and Realm executor; importing the upstream output-capture model would replace an existing executor contract. |
+| File guard and replay documentation | No change needed | DSH's Realm and tool execution paths already reject stale or unauthorized edits through their existing permission and executor boundaries. |
+
+No code change is ported under SHA `f3a3acfa5daaf4018204d20a1c4bcd9b75e00e28`. The candidate's DSH-compatible behavior is already present, while its remaining changes require upstream host/kernel ownership or a broader public contract. No regression test is needed because no code changed.
