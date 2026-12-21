@@ -24,6 +24,22 @@ The packaged Prime preset was compared with the standard preset from `@deepseek-
 
 The fan-in port returns each successful activation after a later admission fails. Result collection can recover a DSH settlement notice after a restart. The automatic gate follows the historical interval and compaction contract with an opt-in default and local-memory scope. [Fan-in](https://github.com/PrimeIntellect-ai/prime-agent/commit/b855ead4d3c7083a39670b46c63bb6713446d97e) · [Historical automatic reviewer](https://github.com/PrimeIntellect-ai/prime-agent/blob/aacf04b4678fd02cf46b69ab0bdcbc5d29baab45/packages/coding-agent/src/core/refinement/refinement.ts) · [Current refinement setting](https://github.com/PrimeIntellect-ai/prime-agent/blob/975d70dd7352e0e4748c33faee85405e6c16ac4f/crates/pa-core/src/session_engine/refinement_gate.rs)
 
+## 2026-12-21 — tracked-path review `42d64ba9511a6380413605a2317fa3b7f7975744`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Existing Session, Agent-tree, authorization, cancellation, board and executor ownership | Adopt/Adapt existing behavior | Keep live `exec.agent` identity, DSH delegation and tool pipelines, abort signals, tree-root board isolation and bounded board storage as authoritative. No upstream host machinery or parallel executor is added. |
+| Managed Python/bootstrap, skill-source loading, interpreter permissions and runtime readiness | Defer | These changes belong to the upstream kernel bootstrap and Python environment. DSH supplies the existing executor and plugin dependencies and does not install or swap a second Python runtime. |
+| Invalid UTF-8 kernel frames, awaited Bash snapshots, Bash completion wakeups and process/job activity | Defer | These changes extend upstream Python kernel protocol and process-lifecycle ownership. DSH's Realm and Worker protocol, cancellation and Terminal behavior remain authoritative; no parallel transport or process registry is introduced here. |
+| Fork notices, inbox persistence/filtering/compaction and session restore metadata | Defer | Forked-log, inbox-journal and session-restore semantics depend on upstream Session and daemon persistence. DSH owns Session identity and lifecycle; a port needs separately reviewed public persistence and recovery contracts. |
+| Model-usage accounting, provider retry/park callbacks, compaction usage and model-registry refresh | Defer | Usage, provider routing and Session retry ownership belong to DSH or the upstream host seams. This package must not create duplicate provider accounting or a second model catalog. |
+| Board snapshots, `@mention` wakeups, ephemeral-board teardown and batched reads | Defer | DSH already owns tree-scoped board storage and live caller authorization. Snapshot removal and mention/wakeup behavior are upstream-host lifecycle changes; they require a separately reviewed DSH-owned board post-hook contract with bounded fan-out and cancellation. |
+| Factory foreach output capture and Python skill/file/MCP behavior | Defer | These belong to the upstream Rust/Python runtime and MCP client. DSH uses its existing Factory, Terminal, MCP and Realm executors rather than importing upstream Python execution or installing parallel auth/refinement machinery. |
+
+No code change is ported from this candidate. The changes compatible with existing DSH behavior either remain host-owned or require broader public contracts than this tracked-path review permits; no new code change or in-scope regression test is introduced.
+
 ## 2026-12-11 — tracked-path review `f357580d453fe3fcf26fbd6b8470fd1b8e626358`
 
 This reviews the supplied tracked-path diff only, not a complete upstream baseline audit.
