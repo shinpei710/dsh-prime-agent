@@ -51,3 +51,18 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-22 — tracked-path review `b386e18e8d4f3e261cdee2a0d4790a2eceaee0cd`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Existing Session ownership, tool authorization, cancellation and tree-scoped board behavior | Adopt existing DSH behavior | Keep `exec.agent`, DSH's tool execution pipeline and abort signal authoritative. The existing board remains rooted in the live DSH Agent tree and uses bounded, isolated storage. |
+| Upstream detached Bash and awaited-snapshot wakeups, background/child completion notices, inbox keyed reads and journal compaction | Defer | These changes depend on upstream Rust daemon/kernel and Python REPL lifecycle ownership. DSH owns terminal, cancellation and notice behavior; this package must not add a second detached execution or inbox persistence system. |
+| Fork notices, branch-summary usage, provider retry, and model-usage accounting | Defer | These are upstream Session/provider persistence and accounting changes with no DSH public seam represented by the tracked diff. Importing partial fields or parallel state would break Session isolation or billing ownership. |
+| Ledger replay/cache and passive-child artifact changes | Defer | This belongs to the upstream daemon ledger and worker/child registry. DSH's public child catalog and lifecycle events are the supported boundary. |
+| Selected-skill source loading, Python runtime provisioning, MCP refresh, and interrupt implementation | Defer | These replace upstream Python/daemon/executor behavior. DSH's existing executor, MCP client and plugin dependencies remain authoritative; a compatible port would require a separately reviewed host or runtime change. |
+| Ephemeral board paths, board post hooks, @mention wakeups and batched board snapshots | Defer | The existing DSH board tool/store seam does not expose these lifecycle or no-session contracts. Adding them would need a separately reviewed DSH-owned wakeup, tree identity and bounded fan-out design. |
+
+No code change is ported from this candidate. The diff contains no TypeScript tracked-path changes, and the candidate's DSH-compatible behavior already exists in the persistent Realm, DSH tool pipeline, tree-scoped board and existing bounded state. The remaining changes are upstream host, Python runtime, daemon, provider, Session and MCP implementations that are outside this package's allowed compatibility seam. No regression test is needed because no code changed.
