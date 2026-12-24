@@ -2,6 +2,21 @@
 
 This log records behavior adapted from [PrimeIntellect-ai/prime-agent](https://github.com/PrimeIntellect-ai/prime-agent). The last complete historical audit in [upstream-baseline.json](upstream-baseline.json) and the automated comparison point in [upstream-prime.rev](../.github/upstream-prime.rev) serve different purposes. The automation compares selected runtime paths against the latter. It leaves the historical audit date intact.
 
+## 2026-12-24 — tracked-path review `eafe024b8409266056b15144c9b65cf89ac30743`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit. The candidate changes are primarily Rust kernel/daemon runtime, Python IPython runtime, MCP/transport and process-management behavior.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Python skill loading, managed uv/Python bootstrap, runtime probing and state-snapshot security | Out of scope | DSH uses this package's TypeScript Realm and DSH-owned executor/runtime. The upstream Rust/Python bootstrap and snapshot mechanisms are not installed or imported here. |
+| Bash snapshot markers, output/activity caps, inbox key metadata, foreground interrupts and Factory foreach capture | Defer | DSH's persistent Realm, tool pipeline and Terminal/Jobs composition own cancellation, bounded output and completion behavior. Importing upstream Python classes or a second executor would bypass these seams and require the wider DSH public contracts. |
+| Session inbox, ledger replay caches, detached completions, state restore and provider retry/usage persistence | Defer | These require upstream Rust kernel, daemon, ledger or provider ownership; DSH must not add parallel Session, billing, telemetry or replay machinery. |
+| MCP HTTP session refresh and authentication | Defer | DSH Host MCP and plugin composition own server authentication, transport, reconnect and retry. This package does not implement a second MCP client. |
+| Board post hooks, no-session board inheritance, batched snapshot reads and post/claim/vote storage | Adapt existing DSH behavior | The existing board remains rooted in the live Agent tree and uses DSH-side file locking and bounded storage. Upstream post-hook, ephemeral-board and snapshot APIs depend on upstream worker/Supervisor paths and are not DSH public seams. |
+| Orphan reaping, Windows process identity, ledger and passive-child recovery | Defer | DSH's host-parent watcher and DSH Agent/Session lifecycle already own these boundaries. Extending this package would duplicate daemon/process/ledger infrastructure. |
+
+No code change is ported from this candidate. The changes are host-owned, Python/Rust-only, or would require broader DSH lifecycle and public API seams. The existing DSH composition already preserves Session and tree isolation, permission gates, cancellation and bounded data. No regression test is needed because no code changed.
+
 ## 2026-12-08
 
 The update window runs from `aacf04b4678fd02cf46b69ab0bdcbc5d29baab45` to `975d70dd7352e0e4748c33faee85405e6c16ac4f`. The two histories diverged at `bb3ac37fb7d6d4b59040b84d3c1222d7b406ecf2`. GitHub reports 1,001 commits ahead and 18 behind. This pass reviewed the changed-path inventory and selected behavior contracts. [Compare the endpoint trees](https://github.com/PrimeIntellect-ai/prime-agent/compare/aacf04b4678fd02cf46b69ab0bdcbc5d29baab45...975d70dd7352e0e4748c33faee85405e6c16ac4f)
