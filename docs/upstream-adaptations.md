@@ -51,3 +51,18 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-25 — tracked-path review `1e2bfc6b204c0e788a5d029886ce68ce9935b8fa`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Session and tree ownership, tool authorization, cancellation, Realm routing and bounded board state | Adopt existing DSH behavior | The trusted `exec.agent` context, DSH direct-child catalog and events, `ToolExecutionPipeline`, abort signals, Agent-tree board root, and existing 1 MB board caps already provide the compatible isolation and refusal behavior. |
+| Board file cleanup and batched snapshot internals | Adapt existing behavior where applicable | DSH keeps a session-tree-owned one-file board with file locking and whole-document byte bounds. Upstream-only ephemeral cleanup and Rust snapshot APIs are implementation details, not public seams. |
+| Python skill loading, managed Python paths, readiness probes and interrupt implementation | Defer | These changes belong to the upstream Python runtime and kernel bootstrap. DSH uses a persistent TypeScript Realm and DSH Worker/Host cancellation; copying Python loading or process interruption would replace the executor and add a parallel runtime. |
+| Inbox keying, journal compaction, detached bash and heartbeat notices, and provider or model-usage changes | Defer | DSH and the host own inbox delivery, Session persistence, Jobs, provider retries, usage accounting and detached completion lifecycle. These changes require broader DSH-owned lifecycle work rather than an adapter-only port. |
+| State restore, compaction, Factory foreach, MCP session/auth and media routing | Defer | These alter upstream Session restoration, compaction, executor, MCP and provider behavior. DSH's context manager, official Terminal/Jobs/MCP, provider routing and Session surfaces remain authoritative; partial ports would create competing semantics or public fields. |
+| Ledger, roster, orphan reaping and Windows process identity/job handling | Defer | These are upstream daemon and OS process lifecycle mechanisms. DSH owns worker leases, Jobs and process teardown and must not add parallel daemon registries or process-management policy. |
+
+No code change is ported from this candidate. The diff does not identify a missing DSH-compatible behavior in `src/**/*.ts`, `tests/**/*.ts`, README or architecture documentation; it contains upstream kernel, daemon, Python-runtime and provider implementation changes, while the corresponding DSH-owned behavior and boundaries already exist or require a separately reviewed host seam. No regression test is needed because no code changed.
