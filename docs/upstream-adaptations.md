@@ -51,3 +51,20 @@ This is a review of the supplied tracked-path diff only, not a complete upstream
 | Python `BashSnapshot` delegation and Factory `foreach` output capture | Defer | These belong to the upstream Python runtime and Factory executor. This project uses DSH's Terminal and its own TypeScript Realm; importing Python execution or replacing either executor is outside the compatibility seam. |
 
 No code change is ported from this candidate: its runtime changes either modify host-owned behavior or require a broader public contract than the existing DSH seams provide. The existing DSH composition already supplies the compatible ownership, permission, cancellation, bounded admission, and tree isolation behavior. No regression test is needed because no code changed.
+
+## 2026-12-30 — tracked-path review `06a1ec58267e8cd69a5226163e2b26728c28503b`
+
+This is a review of the supplied tracked-path diff only, not a complete upstream baseline audit.
+
+| Change area | Decision | DSH boundary |
+| --- | --- | --- |
+| Session and tree ownership, DSH tool authorization and cancellation, bounded board storage, and history-window recovery | Adopt existing DSH behavior | Keep `exec.agent`, `ToolExecutionPipeline`, abort signals, direct-child Session events, the tree-scoped board, and DSH compaction/history ownership authoritative. |
+| Bounded refinement prompt tail and state/ledger read behavior | Adapt existing behavior | DSH refinement already limits `maxConversationChars`, state bytes and entries, and reads atomic state; no upstream Rust parser or process-wide cache is needed. |
+| Board whole-file bounds, ephemeral board cleanup and post-hook/batched snapshot changes | Defer | The existing board already has a 1 MiB file bound and tree isolation. Ephemeral cleanup and post hooks depend on a separately reviewed DSH tree and wakeup lifecycle; batched snapshots would add public behavior without a DSH-owned contract. |
+| Inbox key/sender projection, durable inbox compaction, detached completion notices and journal removal | Defer | DSH's Agent inbox and DSH Session lifecycle own delivery and persistence. This package must not create a parallel inbox journal or completion dispatcher. |
+| Kernel venv/runtime provisioning, snapshot MACs, fork/snapshot restore, ledger/replay, orphan reaping and Windows process identity | Defer | These are upstream kernel, daemon and process-host mechanisms outside the DSH seam. DSH's Realm Worker, DSH snapshot/compaction host and existing executors remain authoritative. |
+| Provider retry, model usage, telemetry, MCP auth refresh, image routing and effort inheritance | Defer | These depend on DSH provider, usage, MCP and delegation schemas. Porting partial fields or a second retry/auth/effort path would bypass existing host policy and expand public contracts. |
+| Python BashSnapshot, daemonless background timing, persistent bash, Factory `foreach`, and runtime interrupt changes | Defer | The package executes TypeScript in a persistent Realm and uses DSH Terminal/Factory-adjacent surfaces. Replacing or duplicating upstream Python runtime behavior is outside scope. |
+| Refinement ranking, fingerprint rendering and conversation serialization | Adopt existing DSH behavior where equivalent; otherwise Defer | DSH's prompt and state rendering are already bounded and evidence-based. Rust-only optimization changes do not alter behavior and should not be reimplemented; any future relevance contract needs DSH-owned tests and policy. |
+
+No code change is ported from this candidate. The diff changes upstream kernel, daemon, Python-runtime, provider, snapshot and ledger internals, or it duplicates behavior already supplied by DSH. The existing DSH composition already provides compatible Session isolation, permission gates, cancellation, bounded data and executor ownership. No regression test is needed because no code changed.
